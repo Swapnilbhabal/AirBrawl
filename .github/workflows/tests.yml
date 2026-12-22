@@ -8,10 +8,24 @@ on:
 
 jobs:
   test:
+    services:
+  postgres:
+    image: postgres:16
+    env:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: airbrawl_test
+    ports:
+      - 5432:5432
+    options: >-
+      --health-cmd "pg_isready -U postgres"
+      --health-interval 10s
+      --health-timeout 5s
+      --health-retries 5
     runs-on: ubuntu-latest
     env:
       VERSION: '4.2.0'
-      SERVERPOD_PASSWORD_database: '5eqQjpC4hBQGwU99iQojJB9ghYQK2Vak'
+      SERVERPOD_PASSWORD_database: 'postgres'
       SERVERPOD_PASSWORD_redis: 'VM5sNdmbNiVjhoXDXCfJtykOH5K5kAxM'
 
     steps:
