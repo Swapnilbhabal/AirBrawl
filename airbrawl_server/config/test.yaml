@@ -31,10 +31,7 @@ webServer:
 # This is the database setup for your test server.
 database:
   host: localhost
-  # Port 0 lets the embedded test database use an available port with no conflicts.
-  # If using Docker or other external PostgreSQL instances, use their actual port
-  # and remove `dataPath`.
-  port: 0
+  port: 5432
   name: airbrawl_test
   user: postgres
 
