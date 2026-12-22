@@ -1,0 +1,44 @@
+services:
+  # Development services
+  postgres:
+    image: ghcr.io/serverpod/postgres:16
+    ports:
+      - "8090:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: airbrawl
+      POSTGRES_PASSWORD: "vl72z6DeF2yJIw3VAZfRq5TI9T9OnAlp"
+    volumes:
+      - airbrawl_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:6.2.6
+    ports:
+      - "8091:6379"
+    command: redis-server --requirepass "o5_onKO_WgIj2TxMI2WzgKDsEe20sE4g"
+    environment:
+      - REDIS_REPLICATION_MODE=master
+
+  # Test services
+  postgres_test:
+    image: ghcr.io/serverpod/postgres:16
+    ports:
+      - "9090:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: airbrawl_test
+      POSTGRES_PASSWORD: "5eqQjpC4hBQGwU99iQojJB9ghYQK2Vak"
+    volumes:
+      - airbrawl_test_data:/var/lib/postgresql/data
+
+  redis_test:
+    image: redis:6.2.6
+    ports:
+      - "9091:6379"
+    command: redis-server --requirepass "VM5sNdmbNiVjhoXDXCfJtykOH5K5kAxM"
+    environment:
+      - REDIS_REPLICATION_MODE=master
+
+volumes:
+  airbrawl_data:
+  airbrawl_test_data:
