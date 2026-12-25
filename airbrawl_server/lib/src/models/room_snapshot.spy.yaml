@@ -1,0 +1,7 @@
+class: RoomSnapshot
+fields:
+  room: Room
+  participants: List<RoomParticipant>
+  crowdCount: int
+  player1Ready: bool
+  player2Ready: bool

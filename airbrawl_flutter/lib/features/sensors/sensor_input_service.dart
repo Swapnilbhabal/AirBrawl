@@ -12,6 +12,45 @@ import 'package:sensors_plus/sensors_plus.dart';
 /// Status of the hardware motion sensor stream.
 enum MotionSensorStatus { idle, active, unavailable }
 
+/// Live microphone diagnostic snapshot (surfaced only in separate dev tools).
+class MicDiagnostics {
+  const MicDiagnostics({
+    required this.permissionState,
+    required this.streamActive,
+    required this.sampleCount,
+    required this.rawRms,
+    required this.dbfs,
+    required this.zcr,
+    required this.crestFactor,
+    required this.voiceLevel,
+    required this.blowLevel,
+    required this.detectedKind,
+    required this.noiseFloorDbfs,
+    required this.thresholdDbfs,
+    required this.chargeLevel,
+    required this.isCalibrating,
+    required this.isLoudPlayback,
+    this.lastError,
+  });
+
+  final MicPermissionState permissionState;
+  final bool streamActive;
+  final int sampleCount;
+  final double rawRms;
+  final double dbfs;
+  final double zcr;
+  final double crestFactor;
+  final double voiceLevel;
+  final double blowLevel;
+  final MicInputKind detectedKind;
+  final double noiseFloorDbfs;
+  final double thresholdDbfs;
+  final double chargeLevel;
+  final bool isCalibrating;
+  final bool isLoudPlayback;
+  final String? lastError;
+}
+
 /// Isolated, testable coordinator combining `userAccelerometer`, microphone
 /// loudness, calibration routines, haptics, and manual fallback inputs.
 class SensorInputService {
@@ -40,10 +79,12 @@ class SensorInputService {
       StreamController<SensorDebugSample>.broadcast();
 
   StreamSubscription<UserAccelerometerEvent>? _accelSub;
-  StreamSubscription<double>? _micSub;
+  StreamSubscription<MicFrameFeatures>? _micSub;
 
   MotionSensorStatus _motionStatus = MotionSensorStatus.idle;
   MicPermissionState _micStatus = MicPermissionState.unknown;
+  Future<MicPermissionState>? _permissionRequestInFlight;
+  bool _isLoudPlayback = false;
   double _lastChargeLevel = 0.0;
   bool _manualGuardOn = false;
   bool _disposed = false;
@@ -68,8 +109,50 @@ class SensorInputService {
   double get chargePower => _micProcessor.chargePower;
   bool get isGuardOn => _processor.isGuardOn || _manualGuardOn;
   bool get isMicListening => _micService.isListening;
+  bool get isPlaybackLoud => _isLoudPlayback;
+  MicInputKind get lastMicKind => _micProcessor.detectedKind;
+  double get micMinTriggerRms => _micProcessor.detectedKind == MicInputKind.blow
+      ? SensorConfig.micMinTriggerRmsBlow
+      : _micProcessor.minTriggerRms;
+  String? get lastMicError => _micService.lastError;
+  MicDiagnostics get micDiagnostics => MicDiagnostics(
+    permissionState: _micStatus,
+    streamActive: _micService.isListening,
+    sampleCount: _micService.sampleCount,
+    rawRms: _micProcessor.lastRawRms,
+    dbfs: _micProcessor.lastDbfs,
+    zcr: _micProcessor.lastZcr,
+    crestFactor: _micProcessor.lastCrestFactor,
+    voiceLevel: _micProcessor.lastVoiceLevel,
+    blowLevel: _micProcessor.lastBlowLevel,
+    detectedKind: _micProcessor.detectedKind,
+    noiseFloorDbfs: _micProcessor.noiseFloorDbfs,
+    thresholdDbfs: _micProcessor.detectionThresholdDbfs,
+    chargeLevel: _lastChargeLevel,
+    isCalibrating: _micProcessor.isAutoCalibrating,
+    isLoudPlayback: _isLoudPlayback,
+    lastError: _micService.lastError,
+  );
   CalibrationData get calibration => _processor.calibration;
   HapticsService get haptics => _haptics;
+
+  /// Marks whether loud speaker SFX/ROAR playback is active so the mic gate
+  /// raises its rejection margin temporarily.
+  void setPlaybackLoud(bool loud) {
+    _isLoudPlayback = loud;
+  }
+
+  /// Starts a short room-noise auto-calibration window on the active mic stream.
+  void beginMicNoiseCalibration({
+    int durationMs = SensorConfig.micStartupCalibrationMs,
+  }) {
+    _micProcessor.beginAutoCalibration(durationMs: durationMs);
+  }
+
+  /// Forces startup calibration to complete immediately (safety timeout guard).
+  void finishMicCalibrationNow() {
+    _micProcessor.finishCalibrationNow();
+  }
 
   void applyCalibration(CalibrationData data) {
     _processor.updateCalibration(data);
@@ -148,36 +231,57 @@ class SensorInputService {
   }
 
   /// Requests microphone permission (ONLY call after showing rationale UI).
-  Future<MicPermissionState> requestMicPermission() async {
-    _micStatus = await _micService.requestPermission();
-    return _micStatus;
+  /// Deduplicated so simultaneous screens never trigger duplicate OS prompts.
+  Future<MicPermissionState> requestMicPermission() {
+    final active = _permissionRequestInFlight;
+    if (active != null) return active;
+    final future = _micService.requestPermission().then((state) {
+      _micStatus = state;
+      return state;
+    });
+    _permissionRequestInFlight = future.whenComplete(() {
+      _permissionRequestInFlight = null;
+    });
+    return _permissionRequestInFlight!;
   }
 
   /// Starts streaming normalized mic loudness levels (0..1).
-  Future<MicPermissionState> startMic() async {
+  Future<MicPermissionState> startMic({bool autoCalibrate = false}) async {
     if (_disposed) return MicPermissionState.unavailable;
-    if (_micService.isListening) return MicPermissionState.granted;
+    if (!_micService.isListening) {
+      final state = await _micService.start();
+      _micStatus = state;
+      if (state != MicPermissionState.granted) return state;
+    } else {
+      _micStatus = MicPermissionState.granted;
+    }
 
-    final state = await _micService.start();
-    _micStatus = state;
-    if (state != MicPermissionState.granted) return state;
+    if (autoCalibrate) {
+      _micProcessor.beginAutoCalibration();
+    }
 
-    _micSub ??= _micService.rawRmsStream.listen((rawRms) {
+    _micSub ??= _micService.frameFeaturesStream.listen((features) {
       if (_capturingMicAmbient || _capturingMicBlow) {
-        _micCalibrationSamples.add(rawRms);
+        _micCalibrationSamples.add(features.rms);
       }
-      final level = _micProcessor.processRawRms(rawRms);
+      final level = _micProcessor.processFrameFeatures(
+        rms: features.rms,
+        zcr: features.zcr,
+        crestFactor: features.crestFactor,
+        isLoudPlayback: _isLoudPlayback,
+      );
       _lastChargeLevel = level;
       if (!_chargeController.isClosed) {
         _chargeController.add(level);
       }
     });
-    return state;
+    return _micStatus;
   }
 
   Future<void> stopMic() async {
     await _micSub?.cancel();
     _micSub = null;
+    _lastChargeLevel = 0.0;
     await _micService.stop();
   }
 

@@ -1,0 +1,15 @@
+class: RoomParticipant
+table: room_participant
+fields:
+  roomId: int, relation(parent=room, onDelete=Cascade)
+  playerToken: String
+  nickname: String
+  role: ParticipantRole
+  supportedSide: SupportedSide
+  isReady: bool, default=false
+  joinedAt: DateTime, default=now
+  lastSeenAt: DateTime, default=now
+indexes:
+  room_participant_room_token_idx:
+    fields: roomId, playerToken
+    unique: true

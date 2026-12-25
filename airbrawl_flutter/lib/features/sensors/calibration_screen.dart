@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:airbrawl/core/config/controls_config.dart';
 import 'package:airbrawl/core/config/sensor_config.dart';
 import 'package:airbrawl/core/theme/app_theme.dart';
 import 'package:airbrawl/features/sensors/mic_level_interface.dart';
@@ -182,19 +183,20 @@ class _CalibrationScreenState extends ConsumerState<CalibrationScreen> {
     if (!ready || !mounted) return;
     setState(() {
       _calibratingMicBlow = true;
-      _statusMessage = 'Blow steadily at the mic for 1 second...';
+      _statusMessage = 'Shout or blow as loud as you can for 3 seconds!';
     });
     try {
-      final blowMax = await ref
+      final shoutMax = await ref
           .read(sensorInputServiceProvider)
-          .measureMicBlowMax();
+          .measureMicBlowMax(duration: const Duration(seconds: 3));
       await ref
           .read(calibrationProvider.notifier)
-          .updateCalibration((c) => c.copyWith(micBlowMax: blowMax));
+          .updateCalibration((c) => c.copyWith(micBlowMax: shoutMax));
       if (!mounted) return;
       setState(() {
-        _statusMessage =
-            'Blow max saved: ${(blowMax * 100).toStringAsFixed(1)}%.';
+        _statusMessage = shoutMax <= 0.02
+            ? "We can't hear you — check the microphone permission."
+            : 'Shout test saved: ${(shoutMax * 100).toStringAsFixed(0)}%.';
       });
     } finally {
       if (mounted) setState(() => _calibratingMicBlow = false);
@@ -278,7 +280,7 @@ class _CalibrationScreenState extends ConsumerState<CalibrationScreen> {
       onKeyEvent: _handleKeyEvent,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('SENSOR LAB'),
+          title: const Text('TRAINING LAB'),
           actions: <Widget>[
             IconButton(
               tooltip: 'Reset calibration',
@@ -358,8 +360,7 @@ class _CalibrationScreenState extends ConsumerState<CalibrationScreen> {
                     ),
                     child: const Text(
                       'Hardware motion sensor unavailable on this device/browser. '
-                      'Use the test buttons above or keyboard: Q Straight, W Hook, '
-                      'E Uppercut, S Guard, R Hold-Charge.',
+                      'Use the test buttons or keyboard: ${ControlsConfig.player1Summary}.',
                       style: TextStyle(fontSize: 13),
                     ),
                   ),
@@ -524,8 +525,8 @@ class _CalibrationScreenState extends ConsumerState<CalibrationScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Ambient: ${(cal.micAmbient * 100).toStringAsFixed(1)}% • '
-                        'Blow max: ${(cal.micBlowMax * 100).toStringAsFixed(1)}%',
+                        'Ambient: ${(cal.micAmbient * 100).toStringAsFixed(0)}% • '
+                        'Peak: ${(cal.micBlowMax * 100).toStringAsFixed(0)}%',
                         style: const TextStyle(
                           fontSize: 13,
                           color: AppTheme.textMuted,
@@ -602,11 +603,11 @@ class _CalibrationScreenState extends ConsumerState<CalibrationScreen> {
                             onPressed: _calibratingMicBlow
                                 ? null
                                 : _calibrateMicBlow,
-                            icon: const Icon(Icons.air_rounded, size: 18),
+                            icon: const Icon(Icons.campaign_rounded, size: 18),
                             label: Text(
                               _calibratingMicBlow
-                                  ? 'Blow now...'
-                                  : 'Calibrate Blow (1s)',
+                                  ? 'Shout or blow now (3s)...'
+                                  : 'Shout Test (3s)',
                             ),
                           ),
                         ],

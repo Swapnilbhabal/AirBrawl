@@ -1,6 +1,6 @@
 # AirBrawl — Agent Rules
 
-Source of truth for every phase of building **AirBrawl** (LightHouse × Serverpod Hackathon, Challenge 02: "Superpowers in Your Pocket"). Re-read this file and `PROGRESS.md` at the start of every phase.
+Source of truth for every phase of building **AirBrawl** (LightHouse × Serverpod Hackathon, Challenge 02: "Superpowers in Your Pocket"). Re-read this file, `PROGRESS.md`, and **[docs/SPEC_V2.md](docs/SPEC_V2.md)** (active Change Request V2 — supersedes earlier priorities where conflicting) at the start of every phase/gate.
 
 ## 1. Environment & Non-Negotiable Constraints
 - Project was created with **Serverpod App Studio**. Do **NOT** create a new project (`serverpod create`).

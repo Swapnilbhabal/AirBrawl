@@ -18,7 +18,9 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta name="description" content="AirBrawl — motion-controlled boxing brawler powered by Flutter & Serverpod.">
 
   <!--
     Uncomment the tag below to lay the app out underneath the parts of the
@@ -35,13 +37,13 @@
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="airbrawl">
+  <meta name="apple-mobile-web-app-title" content="AirBrawl">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>airbrawl</title>
+  <title>AirBrawl</title>
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
@@ -53,6 +55,35 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script>
+    // Production-safe release-version cache invalidation:
+    // Clears stale Service Worker / Cache Storage entries ONCE whenever a new
+    // build ships, while preserving normal browser caching on repeat visits.
+    (function () {
+      var VERSION = 'v8-web-audio-reload-20261225';
+      try {
+        if (window.localStorage.getItem('airbrawl_asset_ver') === VERSION) return;
+        var tasks = [];
+        if ('caches' in window && window.caches.keys) {
+          tasks.push(
+            window.caches.keys().then(function (keys) {
+              return Promise.all(keys.map(function (k) { return window.caches.delete(k); }));
+            })
+          );
+        }
+        if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+          tasks.push(
+            navigator.serviceWorker.getRegistrations().then(function (regs) {
+              return Promise.all(regs.map(function (r) { return r.unregister(); }));
+            })
+          );
+        }
+        Promise.all(tasks).catch(function () {}).finally(function () {
+          try { window.localStorage.setItem('airbrawl_asset_ver', VERSION); } catch (_) {}
+        });
+      } catch (_) {}
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

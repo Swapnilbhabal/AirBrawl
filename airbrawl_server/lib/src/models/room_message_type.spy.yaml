@@ -1,0 +1,10 @@
+enum: RoomMessageType
+values:
+  - input
+  - guard
+  - hit
+  - roar
+  - roarUpdate
+  - roomState
+  - matchEvent
+  - ping

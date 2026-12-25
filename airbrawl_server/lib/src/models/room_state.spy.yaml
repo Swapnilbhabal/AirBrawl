@@ -1,0 +1,5 @@
+enum: RoomState
+values:
+  - waiting
+  - live
+  - ended

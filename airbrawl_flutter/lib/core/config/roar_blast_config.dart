@@ -21,4 +21,14 @@ class RoarBlastConfig {
 
   /// Decay applied to visual charge orb when player stops shouting.
   static const double orbDecayPerSecond = 0.45;
+
+  /// Crowd Roar (Phase B / Arena) tunables.
+  static const double roarMeterGainPerSecond = 6.0;
+
+  /// Solo/Motion microphone progressive charge rate (%/s at full voice/blow).
+  static const double micMeterGainPerSecond = 38.0;
+  static const int roarSendIntervalMs = 100;
+  static const int roarMaxMessagesPerSecond = 15;
+  static const double roarSmoothingAlpha = 0.35;
+  static const int controllerReconnectSeconds = 15;
 }

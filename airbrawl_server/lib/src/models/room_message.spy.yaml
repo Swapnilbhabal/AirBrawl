@@ -1,0 +1,17 @@
+class: RoomMessage
+fields:
+  type: RoomMessageType
+  roomCode: String
+  senderRole: ParticipantRole
+  seq: int
+  tick: int?
+  punchKind: String?
+  tier: String?
+  level: double?
+  side: String?
+  damage: double?
+  leftRoar: double?
+  rightRoar: double?
+  crowdCount: int?
+  text: String?
+  sentAtMs: int?

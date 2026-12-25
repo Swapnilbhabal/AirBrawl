@@ -24,7 +24,7 @@ android {
 
 
     namespace = "space.serverpod.airbrawl"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

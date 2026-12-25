@@ -1,0 +1,193 @@
+{
+  "canvas": [
+    636,
+    498
+  ],
+  "anchor": [
+    310,
+    476
+  ],
+  "facing": "right",
+  "standingHeight": 460,
+  "poses": {
+    "idle": true,
+    "run": true,
+    "jab": true,
+    "cross": true,
+    "hook": true,
+    "uppercut": true,
+    "guard": true,
+    "hurt": true,
+    "ko": true,
+    "victory": true,
+    "charge": true,
+    "roar": true,
+    "taunt": true
+  },
+  "characters": {
+    "blaze": {
+      "poses": {
+        "idle": {
+          "anchor": [
+            317,
+            476
+          ]
+        },
+        "run": {
+          "anchor": [
+            254,
+            473
+          ]
+        },
+        "jab": {
+          "anchor": [
+            286,
+            485
+          ]
+        },
+        "cross": {
+          "anchor": [
+            286,
+            477
+          ]
+        },
+        "hook": {
+          "anchor": [
+            309,
+            476
+          ]
+        },
+        "uppercut": {
+          "anchor": [
+            291,
+            474
+          ]
+        },
+        "guard": {
+          "anchor": [
+            312,
+            482
+          ]
+        },
+        "hurt": {
+          "anchor": [
+            278,
+            479
+          ]
+        },
+        "ko": {
+          "anchor": [
+            316,
+            389
+          ]
+        },
+        "victory": {
+          "anchor": [
+            270,
+            476
+          ]
+        },
+        "charge": {
+          "anchor": [
+            356,
+            489
+          ]
+        },
+        "roar": {
+          "anchor": [
+            268,
+            482
+          ]
+        },
+        "taunt": {
+          "anchor": [
+            318,
+            469
+          ]
+        }
+      }
+    },
+    "voltage": {
+      "poses": {
+        "idle": {
+          "anchor": [
+            302,
+            476
+          ]
+        },
+        "run": {
+          "anchor": [
+            391,
+            464
+          ]
+        },
+        "jab": {
+          "anchor": [
+            372,
+            488
+          ]
+        },
+        "cross": {
+          "anchor": [
+            324,
+            479
+          ]
+        },
+        "hook": {
+          "anchor": [
+            278,
+            486
+          ]
+        },
+        "uppercut": {
+          "anchor": [
+            314,
+            470
+          ]
+        },
+        "guard": {
+          "anchor": [
+            306,
+            452
+          ]
+        },
+        "hurt": {
+          "anchor": [
+            306,
+            476
+          ]
+        },
+        "ko": {
+          "anchor": [
+            312,
+            473
+          ]
+        },
+        "victory": {
+          "anchor": [
+            278,
+            463
+          ]
+        },
+        "charge": {
+          "anchor": [
+            300,
+            480
+          ]
+        },
+        "roar": {
+          "anchor": [
+            238,
+            481
+          ]
+        },
+        "taunt": {
+          "anchor": [
+            311,
+            472
+          ]
+        }
+      }
+    }
+  }
+}
