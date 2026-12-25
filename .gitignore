@@ -56,3 +56,5 @@ node_modules/
 .appstudio/
 .config/
 .vscode/
+
+airbrawl_server/config/production.yaml
