@@ -44,9 +44,13 @@ void run(List<String> args) async {
 
   // Setup the app config route.
   // We build this configuration based on the servers api url and serve it to
-  // the flutter app.
+  // the flutter app. In development mode, requests coming from a LAN IPv4
+  // receive that LAN IP in apiUrl so phones connect back to the laptop.
   pod.webServer.addRoute(
-    AppConfigRoute(apiConfig: pod.config.apiServer),
+    AppConfigRoute(
+      apiConfig: pod.config.apiServer,
+      isDevelopmentMode: pod.runMode == ServerpodRunMode.development,
+    ),
     '/assets/assets/config.json',
   );
 

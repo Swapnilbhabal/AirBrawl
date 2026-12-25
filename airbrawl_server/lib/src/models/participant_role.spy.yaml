@@ -1,0 +1,6 @@
+enum: ParticipantRole
+values:
+  - host
+  - player1
+  - player2
+  - spectator

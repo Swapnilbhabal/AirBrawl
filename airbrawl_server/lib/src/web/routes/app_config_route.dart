@@ -1,5 +1,7 @@
 import 'package:serverpod/serverpod.dart';
 
+import '../../services/lan_network.dart';
+
 class AppConfigWidget extends JsonWidget {
   final String apiUrl;
 
@@ -9,15 +11,23 @@ class AppConfigWidget extends JsonWidget {
 }
 
 class AppConfigRoute extends WidgetRoute {
-  AppConfigWidget widget;
+  final String _configuredApiUrl;
+  final bool isDevelopmentMode;
 
   AppConfigRoute({
     required final ServerConfig apiConfig,
-  }) : widget = AppConfigWidget(apiUrl: apiConfig.apiUrl.toString());
+    this.isDevelopmentMode = false,
+  }) : _configuredApiUrl = apiConfig.apiUrl.toString();
 
   @override
   Future<WebWidget> build(Session session, Request request) async {
-    return widget;
+    final hostHeader = request.headers['host']?.firstOrNull ?? request.url.host;
+    final effectiveApiUrl = LanNetwork.resolveApiUrlForRequest(
+      configuredApiUrl: _configuredApiUrl,
+      requestHost: hostHeader,
+      isDevelopmentMode: isDevelopmentMode,
+    );
+    return AppConfigWidget(apiUrl: effectiveApiUrl);
   }
 }
 

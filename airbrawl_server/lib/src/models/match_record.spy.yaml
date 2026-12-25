@@ -1,0 +1,23 @@
+class: MatchRecord
+table: match_record
+fields:
+  mode: MatchMode
+  roomCode: String?
+  leftName: String
+  rightName: String
+  winnerSide: String
+  damageDealt: double
+  damageTaken: double
+  maxChargeLevel: double
+  superMovesLanded: int
+  roundsWon: int
+  roundsLost: int
+  durationSeconds: int
+  score: int
+  playerToken: String
+  createdAt: DateTime, default=now
+indexes:
+  match_record_score_idx:
+    fields: score
+  match_record_token_idx:
+    fields: playerToken

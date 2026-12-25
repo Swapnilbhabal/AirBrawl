@@ -11,13 +11,44 @@
 // ignore_for_file: dead_code, unnecessary_type_check
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'package:airbrawl_client/src/protocol/leaderboard_entry.dart'
+    as _i704ypk7;
+import 'package:airbrawl_client/src/protocol/match_record.dart' as _ip24t94e;
 import 'package:serverpod_auth_core_client/serverpod_auth_core_client.dart'
     as _iacc;
 import 'package:serverpod_auth_idp_client/serverpod_auth_idp_client.dart'
     as _iaic;
 import 'package:serverpod_client/serverpod_client.dart' as _isc;
+import 'api_exception.dart' as _iozummgq;
 import 'greetings/greeting.dart' as _izw8z7ou;
+import 'leaderboard_entry.dart' as _ikawkn1p;
+import 'match_draft.dart' as _ip4vcwcp;
+import 'match_mode.dart' as _ij8p4zml;
+import 'match_record.dart' as _ij1r3zzk;
+import 'participant_role.dart' as _i5kza8cj;
+import 'player_session.dart' as _ini29puk;
+import 'room.dart' as _ieflxecy;
+import 'room_message.dart' as _i2z40emo;
+import 'room_message_type.dart' as _inti1om7;
+import 'room_participant.dart' as _iw8zamkd;
+import 'room_snapshot.dart' as _idho5v64;
+import 'room_state.dart' as _i1uzd9w7;
+import 'supported_side.dart' as _i9nnz3ii;
+export 'api_exception.dart';
 export 'greetings/greeting.dart';
+export 'leaderboard_entry.dart';
+export 'match_draft.dart';
+export 'match_mode.dart';
+export 'match_record.dart';
+export 'participant_role.dart';
+export 'player_session.dart';
+export 'room.dart';
+export 'room_message.dart';
+export 'room_message_type.dart';
+export 'room_participant.dart';
+export 'room_snapshot.dart';
+export 'room_state.dart';
+export 'supported_side.dart';
 export 'client.dart';
 
 class Protocol extends _isc.SerializationManager
@@ -33,14 +64,61 @@ class Protocol extends _isc.SerializationManager
       _isc.ProtocolDeserialization.cached(
         this,
         types: const [
+          _isc.getType<_iozummgq.ApiException>,
           _isc.getType<_izw8z7ou.Greeting>,
+          _isc.getType<_ikawkn1p.LeaderboardEntry>,
+          _isc.getType<_ip4vcwcp.MatchDraft>,
+          _isc.getType<_ij8p4zml.MatchMode>,
+          _isc.getType<_ij1r3zzk.MatchRecord>,
+          _isc.getType<_i5kza8cj.ParticipantRole>,
+          _isc.getType<_ini29puk.PlayerSession>,
+          _isc.getType<_ieflxecy.Room>,
+          _isc.getType<_i2z40emo.RoomMessage>,
+          _isc.getType<_inti1om7.RoomMessageType>,
+          _isc.getType<_iw8zamkd.RoomParticipant>,
+          _isc.getType<_idho5v64.RoomSnapshot>,
+          _isc.getType<_i1uzd9w7.RoomState>,
+          _isc.getType<_i9nnz3ii.SupportedSide>,
+          _isc.getType<_iozummgq.ApiException?>,
           _isc.getType<_izw8z7ou.Greeting?>,
+          _isc.getType<_ikawkn1p.LeaderboardEntry?>,
+          _isc.getType<_ip4vcwcp.MatchDraft?>,
+          _isc.getType<_ij8p4zml.MatchMode?>,
+          _isc.getType<_ij1r3zzk.MatchRecord?>,
+          _isc.getType<_i5kza8cj.ParticipantRole?>,
+          _isc.getType<_ini29puk.PlayerSession?>,
+          _isc.getType<_ieflxecy.Room?>,
+          _isc.getType<_i2z40emo.RoomMessage?>,
+          _isc.getType<_inti1om7.RoomMessageType?>,
+          _isc.getType<_iw8zamkd.RoomParticipant?>,
+          _isc.getType<_idho5v64.RoomSnapshot?>,
+          _isc.getType<_i1uzd9w7.RoomState?>,
+          _isc.getType<_i9nnz3ii.SupportedSide?>,
+          _isc.getType<List<_iw8zamkd.RoomParticipant>>,
+          _isc.getType<List<_i704ypk7.LeaderboardEntry>>,
+          _isc.getType<List<_ip24t94e.MatchRecord>>,
         ],
         modules: const [
           _iaic.Protocol.new,
           _iacc.Protocol.new,
         ],
-        classNames: const ['Greeting'],
+        classNames: const [
+          'ApiException',
+          'Greeting',
+          'LeaderboardEntry',
+          'MatchDraft',
+          'MatchMode',
+          'MatchRecord',
+          'ParticipantRole',
+          'PlayerSession',
+          'Room',
+          'RoomMessage',
+          'RoomMessageType',
+          'RoomParticipant',
+          'RoomSnapshot',
+          'RoomState',
+          'SupportedSide',
+        ],
       );
 
   static String? getClassNameFromObjectJson(dynamic data) =>
@@ -67,11 +145,119 @@ class Protocol extends _isc.SerializationManager
       }
     }
 
+    if (t == _iozummgq.ApiException) {
+      return _iozummgq.ApiException.fromJson(data) as T;
+    }
     if (t == _izw8z7ou.Greeting) {
       return _izw8z7ou.Greeting.fromJson(data) as T;
     }
+    if (t == _ikawkn1p.LeaderboardEntry) {
+      return _ikawkn1p.LeaderboardEntry.fromJson(data) as T;
+    }
+    if (t == _ip4vcwcp.MatchDraft) {
+      return _ip4vcwcp.MatchDraft.fromJson(data) as T;
+    }
+    if (t == _ij8p4zml.MatchMode) {
+      return _ij8p4zml.MatchMode.fromJson(data) as T;
+    }
+    if (t == _ij1r3zzk.MatchRecord) {
+      return _ij1r3zzk.MatchRecord.fromJson(data) as T;
+    }
+    if (t == _i5kza8cj.ParticipantRole) {
+      return _i5kza8cj.ParticipantRole.fromJson(data) as T;
+    }
+    if (t == _ini29puk.PlayerSession) {
+      return _ini29puk.PlayerSession.fromJson(data) as T;
+    }
+    if (t == _ieflxecy.Room) {
+      return _ieflxecy.Room.fromJson(data) as T;
+    }
+    if (t == _i2z40emo.RoomMessage) {
+      return _i2z40emo.RoomMessage.fromJson(data) as T;
+    }
+    if (t == _inti1om7.RoomMessageType) {
+      return _inti1om7.RoomMessageType.fromJson(data) as T;
+    }
+    if (t == _iw8zamkd.RoomParticipant) {
+      return _iw8zamkd.RoomParticipant.fromJson(data) as T;
+    }
+    if (t == _idho5v64.RoomSnapshot) {
+      return _idho5v64.RoomSnapshot.fromJson(data) as T;
+    }
+    if (t == _i1uzd9w7.RoomState) {
+      return _i1uzd9w7.RoomState.fromJson(data) as T;
+    }
+    if (t == _i9nnz3ii.SupportedSide) {
+      return _i9nnz3ii.SupportedSide.fromJson(data) as T;
+    }
+    if (t == _isc.getType<_iozummgq.ApiException?>()) {
+      return (data != null ? _iozummgq.ApiException.fromJson(data) : null) as T;
+    }
     if (t == _isc.getType<_izw8z7ou.Greeting?>()) {
       return (data != null ? _izw8z7ou.Greeting.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_ikawkn1p.LeaderboardEntry?>()) {
+      return (data != null ? _ikawkn1p.LeaderboardEntry.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ip4vcwcp.MatchDraft?>()) {
+      return (data != null ? _ip4vcwcp.MatchDraft.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_ij8p4zml.MatchMode?>()) {
+      return (data != null ? _ij8p4zml.MatchMode.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_ij1r3zzk.MatchRecord?>()) {
+      return (data != null ? _ij1r3zzk.MatchRecord.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_i5kza8cj.ParticipantRole?>()) {
+      return (data != null ? _i5kza8cj.ParticipantRole.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ini29puk.PlayerSession?>()) {
+      return (data != null ? _ini29puk.PlayerSession.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ieflxecy.Room?>()) {
+      return (data != null ? _ieflxecy.Room.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_i2z40emo.RoomMessage?>()) {
+      return (data != null ? _i2z40emo.RoomMessage.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_inti1om7.RoomMessageType?>()) {
+      return (data != null ? _inti1om7.RoomMessageType.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iw8zamkd.RoomParticipant?>()) {
+      return (data != null ? _iw8zamkd.RoomParticipant.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_idho5v64.RoomSnapshot?>()) {
+      return (data != null ? _idho5v64.RoomSnapshot.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_i1uzd9w7.RoomState?>()) {
+      return (data != null ? _i1uzd9w7.RoomState.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_i9nnz3ii.SupportedSide?>()) {
+      return (data != null ? _i9nnz3ii.SupportedSide.fromJson(data) : null)
+          as T;
+    }
+    if (t == List<_iw8zamkd.RoomParticipant>) {
+      return (data as List)
+              .map((e) => deserialize<_iw8zamkd.RoomParticipant>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i704ypk7.LeaderboardEntry>) {
+      return (data as List)
+              .map((e) => deserialize<_i704ypk7.LeaderboardEntry>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ip24t94e.MatchRecord>) {
+      return (data as List)
+              .map((e) => deserialize<_ip24t94e.MatchRecord>(e))
+              .toList()
+          as T;
     }
     final modules = deserializationMetadata.modulesForDeserialization(
       t,
@@ -88,7 +274,21 @@ class Protocol extends _isc.SerializationManager
 
   static String? getClassNameForType(Type type) {
     return switch (type) {
+      _iozummgq.ApiException => 'ApiException',
       _izw8z7ou.Greeting => 'Greeting',
+      _ikawkn1p.LeaderboardEntry => 'LeaderboardEntry',
+      _ip4vcwcp.MatchDraft => 'MatchDraft',
+      _ij8p4zml.MatchMode => 'MatchMode',
+      _ij1r3zzk.MatchRecord => 'MatchRecord',
+      _i5kza8cj.ParticipantRole => 'ParticipantRole',
+      _ini29puk.PlayerSession => 'PlayerSession',
+      _ieflxecy.Room => 'Room',
+      _i2z40emo.RoomMessage => 'RoomMessage',
+      _inti1om7.RoomMessageType => 'RoomMessageType',
+      _iw8zamkd.RoomParticipant => 'RoomParticipant',
+      _idho5v64.RoomSnapshot => 'RoomSnapshot',
+      _i1uzd9w7.RoomState => 'RoomState',
+      _i9nnz3ii.SupportedSide => 'SupportedSide',
       _ => null,
     };
   }
@@ -103,8 +303,36 @@ class Protocol extends _isc.SerializationManager
     }
 
     switch (data) {
+      case _iozummgq.ApiException():
+        return 'ApiException';
       case _izw8z7ou.Greeting():
         return 'Greeting';
+      case _ikawkn1p.LeaderboardEntry():
+        return 'LeaderboardEntry';
+      case _ip4vcwcp.MatchDraft():
+        return 'MatchDraft';
+      case _ij8p4zml.MatchMode():
+        return 'MatchMode';
+      case _ij1r3zzk.MatchRecord():
+        return 'MatchRecord';
+      case _i5kza8cj.ParticipantRole():
+        return 'ParticipantRole';
+      case _ini29puk.PlayerSession():
+        return 'PlayerSession';
+      case _ieflxecy.Room():
+        return 'Room';
+      case _i2z40emo.RoomMessage():
+        return 'RoomMessage';
+      case _inti1om7.RoomMessageType():
+        return 'RoomMessageType';
+      case _iw8zamkd.RoomParticipant():
+        return 'RoomParticipant';
+      case _idho5v64.RoomSnapshot():
+        return 'RoomSnapshot';
+      case _i1uzd9w7.RoomState():
+        return 'RoomState';
+      case _i9nnz3ii.SupportedSide():
+        return 'SupportedSide';
     }
     className = _iaic.Protocol().getClassNameForObject(data);
     if (className != null) {
@@ -127,8 +355,50 @@ class Protocol extends _isc.SerializationManager
     if (dataClassName is! String) {
       return super.deserializeByClassName(data);
     }
+    if (dataClassName == 'ApiException') {
+      return deserialize<_iozummgq.ApiException>(data['data']);
+    }
     if (dataClassName == 'Greeting') {
       return deserialize<_izw8z7ou.Greeting>(data['data']);
+    }
+    if (dataClassName == 'LeaderboardEntry') {
+      return deserialize<_ikawkn1p.LeaderboardEntry>(data['data']);
+    }
+    if (dataClassName == 'MatchDraft') {
+      return deserialize<_ip4vcwcp.MatchDraft>(data['data']);
+    }
+    if (dataClassName == 'MatchMode') {
+      return deserialize<_ij8p4zml.MatchMode>(data['data']);
+    }
+    if (dataClassName == 'MatchRecord') {
+      return deserialize<_ij1r3zzk.MatchRecord>(data['data']);
+    }
+    if (dataClassName == 'ParticipantRole') {
+      return deserialize<_i5kza8cj.ParticipantRole>(data['data']);
+    }
+    if (dataClassName == 'PlayerSession') {
+      return deserialize<_ini29puk.PlayerSession>(data['data']);
+    }
+    if (dataClassName == 'Room') {
+      return deserialize<_ieflxecy.Room>(data['data']);
+    }
+    if (dataClassName == 'RoomMessage') {
+      return deserialize<_i2z40emo.RoomMessage>(data['data']);
+    }
+    if (dataClassName == 'RoomMessageType') {
+      return deserialize<_inti1om7.RoomMessageType>(data['data']);
+    }
+    if (dataClassName == 'RoomParticipant') {
+      return deserialize<_iw8zamkd.RoomParticipant>(data['data']);
+    }
+    if (dataClassName == 'RoomSnapshot') {
+      return deserialize<_idho5v64.RoomSnapshot>(data['data']);
+    }
+    if (dataClassName == 'RoomState') {
+      return deserialize<_i1uzd9w7.RoomState>(data['data']);
+    }
+    if (dataClassName == 'SupportedSide') {
+      return deserialize<_i9nnz3ii.SupportedSide>(data['data']);
     }
     if (dataClassName.startsWith('serverpod_auth_idp.')) {
       return _iaic.Protocol().deserializeByClassName({

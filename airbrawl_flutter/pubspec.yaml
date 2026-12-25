@@ -26,6 +26,7 @@ resolution: workspace
 dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
+  audioplayers: ^6.8.1
   cupertino_icons: ^1.0.5
   flutter:
     sdk: flutter
@@ -33,6 +34,7 @@ dependencies:
   go_router: ^17.3.0
   google_fonts: ^8.1.0
   permission_handler: ^13.1.0
+  qr_flutter: ^4.1.0
   record: ^7.2.0
   sensors_plus: ^7.1.1
   shared_preferences: ^2.5.3
@@ -48,9 +50,24 @@ dev_dependencies:
   # Used for agents to drive the app through the Dart MCP
   flutter_driver:
     sdk: flutter
+  flutter_launcher_icons: ^0.14.3
   flutter_lints: '>=3.0.0 <7.0.0'
   flutter_test:
     sdk: flutter
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/app_icon.png"
+  adaptive_icon_background: "#1B1030"
+  adaptive_icon_foreground: "assets/icon/app_icon_fg.png"
+  min_sdk_android: 21
+  remove_alpha_ios: true
+  web:
+    generate: true
+    image_path: "assets/icon/app_icon.png"
+    background_color: "#1B1030"
+    theme_color: "#140B2E"
 
 dependency_overrides:
   flutter_secure_storage: ^10.0.0
@@ -78,6 +95,28 @@ flutter:
   # https://flutter.dev/assets-and-images/#from-packages
   assets:
     - assets/config.json
+    - assets/fighters/
+    - assets/fighters/blaze/
+    - assets/fighters/voltage/
+    - assets/audio/
+    - assets/icon/
+
+  fonts:
+    - family: LilitaOne
+      fonts:
+        - asset: assets/fonts/LilitaOne-Regular.ttf
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/static/Nunito-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/static/Nunito-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/static/Nunito-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/static/Nunito-ExtraBold.ttf
+          weight: 800
+        - asset: assets/fonts/static/Nunito-Black.ttf
+          weight: 900
 
   # To add custom fonts to your application, add a fonts section here,
   # in this "flutter" section. Each entry in this list should have a

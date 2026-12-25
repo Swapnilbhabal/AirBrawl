@@ -1,0 +1,14 @@
+class: MatchDraft
+fields:
+  mode: MatchMode
+  roomCode: String?
+  leftName: String
+  rightName: String
+  winnerSide: String
+  damageDealt: double
+  damageTaken: double
+  maxChargeLevel: double
+  superMovesLanded: int
+  roundsWon: int
+  roundsLost: int
+  durationSeconds: int

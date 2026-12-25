@@ -1,0 +1,8 @@
+class: Room
+table: room
+fields:
+  code: String, unique
+  state: RoomState
+  hostToken: String
+  createdAt: DateTime, default=now
+  updatedAt: DateTime, default=now

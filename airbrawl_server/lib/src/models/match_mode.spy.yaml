@@ -1,0 +1,4 @@
+enum: MatchMode
+values:
+  - solo
+  - arena

@@ -1,0 +1,6 @@
+class: LeaderboardEntry
+fields:
+  playerName: String
+  bestScore: int
+  wins: int
+  matches: int

@@ -66,3 +66,4 @@ serverpod:
       auto_launch: true
       target: lib/driver.dart
       device: web-server
+      web-hostname: 0.0.0.0

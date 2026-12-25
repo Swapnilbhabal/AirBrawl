@@ -1,0 +1,7 @@
+class: PlayerSession
+table: player_session
+fields:
+  token: String, unique
+  nickname: String
+  createdAt: DateTime, default=now
+  lastSeenAt: DateTime, default=now

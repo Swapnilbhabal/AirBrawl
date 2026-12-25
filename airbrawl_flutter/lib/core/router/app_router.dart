@@ -1,119 +1,186 @@
-import 'package:airbrawl/core/theme/app_theme.dart';
+import 'package:airbrawl/core/platform/orientation_manager.dart';
+import 'package:airbrawl/features/arena/arena_host_screen.dart';
+import 'package:airbrawl/features/arena/controller_screen.dart';
+import 'package:airbrawl/features/arena/join_landing_screen.dart';
+import 'package:airbrawl/features/crowd/crowd_roar_screen.dart';
+import 'package:airbrawl/features/dev/gallery_screen.dart';
+import 'package:airbrawl/features/engine/core/engine_models.dart';
 import 'package:airbrawl/features/home/home_screen.dart';
+import 'package:airbrawl/features/how_to_play/how_to_play_screen.dart';
+import 'package:airbrawl/features/leaderboard/hall_of_fame_screen.dart';
 import 'package:airbrawl/features/sensors/calibration_screen.dart';
+import 'package:airbrawl/features/sensors/sensor_models.dart';
 import 'package:airbrawl/features/settings/settings_screen.dart';
+import 'package:airbrawl/features/solo/solo_fight_screen.dart';
+import 'package:airbrawl/features/solo/solo_result_screen.dart';
+import 'package:airbrawl/features/solo/solo_setup_screen.dart';
+import 'package:airbrawl/features/splash/splash_screen.dart';
+import 'package:flutter/foundation.dart';
 // Serverpod's Flutter packages still build on package:flutter/material.dart.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-/// App router using default hash URL strategy on web (e.g., `/#/join?code=ABCD`)
-/// so Serverpod's `FlutterRoute` never collides with client deep links.
+CustomTransitionPage<void> _fadePage(GoRouterState state, Widget child) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    child: child,
+    transitionDuration: const Duration(milliseconds: 190),
+    transitionsBuilder: (context, animation, secondary, child) {
+      return FadeTransition(opacity: animation, child: child);
+    },
+  );
+}
+
+/// Extracts a room code from normal query parameters (`/fight?code=ABCD`) or
+/// hash-fragment links (`/#/join?code=ABCD`) received from deep links.
+String? extractRoomCodeFromUri(Uri uri) {
+  final direct = uri.queryParameters['code']?.trim();
+  if (direct != null && direct.isNotEmpty) {
+    return direct.toUpperCase();
+  }
+  if (uri.fragment.contains('?')) {
+    final fragUri = Uri.tryParse(uri.fragment);
+    final fromFrag = fragUri?.queryParameters['code']?.trim();
+    if (fromFrag != null && fromFrag.isNotEmpty) {
+      return fromFrag.toUpperCase();
+    }
+  }
+  return null;
+}
+
+/// Canonical route paths shared across the app and tests.
+class AppRoutes {
+  AppRoutes._();
+
+  static const String arena = '/arena';
+  static const String fight = '/fight';
+  static const String crowd = '/crowd';
+  static const String join = '/join';
+  static const String howToPlay = '/how-to-play';
+  static const String settings = '/settings';
+}
+
+/// App router using default hash URL strategy on web (e.g., `/#/join?code=ABCD`).
 final GoRouter appRouter = GoRouter(
   initialLocation: '/',
+  observers: <NavigatorObserver>[AirBrawlOrientationObserver()],
   routes: <RouteBase>[
     GoRoute(
       path: '/',
-      builder: (context, state) => const HomeScreen(),
+      pageBuilder: (context, state) => _fadePage(state, const SplashScreen()),
+    ),
+    GoRoute(
+      path: '/home',
+      pageBuilder: (context, state) => _fadePage(state, const HomeScreen()),
+    ),
+    GoRoute(
+      path: '/lab',
+      pageBuilder: (context, state) =>
+          _fadePage(state, const CalibrationScreen()),
+    ),
+    GoRoute(
+      path: '/training-lab',
+      redirect: (_, _) => '/lab',
     ),
     GoRoute(
       path: '/sensor-lab',
-      builder: (context, state) => const CalibrationScreen(),
+      redirect: (_, _) => '/lab',
     ),
     GoRoute(
       path: '/calibrate',
-      builder: (context, state) => const CalibrationScreen(),
+      pageBuilder: (context, state) =>
+          _fadePage(state, const CalibrationScreen()),
     ),
     GoRoute(
       path: '/settings',
-      builder: (context, state) => const SettingsScreen(),
+      pageBuilder: (context, state) => _fadePage(state, const SettingsScreen()),
+    ),
+    GoRoute(
+      path: '/practice',
+      pageBuilder: (context, state) =>
+          _fadePage(state, const SoloSetupScreen()),
+    ),
+    GoRoute(
+      path: '/practice/fight',
+      pageBuilder: (context, state) {
+        final cfg = state.extra is PracticeFightConfig
+            ? state.extra as PracticeFightConfig
+            : const PracticeFightConfig(
+                difficulty: BotDifficulty.medium,
+                quickMatch: false,
+                playerName: 'BLAZE',
+                controlScheme: kIsWeb
+                    ? ControlScheme.keyboard
+                    : ControlScheme.touch,
+              );
+        return _fadePage(state, SoloFightScreen(config: cfg));
+      },
+    ),
+    GoRoute(
+      path: '/practice/result',
+      pageBuilder: (context, state) {
+        if (state.extra is MatchSummary) {
+          return _fadePage(
+            state,
+            SoloResultScreen(summary: state.extra as MatchSummary),
+          );
+        }
+        return _fadePage(state, const SoloSetupScreen());
+      },
     ),
     GoRoute(
       path: '/solo',
-      builder: (context, state) => const _ComingSoonScreen(
-        title: 'SOLO GHOST',
-        phase: 'Phase 2',
-        detail: '60 Hz deterministic fight engine, Sparring Bot & Roar Blast.',
+      redirect: (_, _) => '/practice',
+    ),
+    GoRoute(
+      path: AppRoutes.howToPlay,
+      pageBuilder: (context, state) =>
+          _fadePage(state, const HowToPlayScreen()),
+    ),
+    if (kDebugMode)
+      GoRoute(
+        path: '/dev/gallery',
+        pageBuilder: (context, state) =>
+            _fadePage(state, const DevGalleryScreen()),
       ),
+    GoRoute(
+      path: '/hall',
+      pageBuilder: (context, state) =>
+          _fadePage(state, const HallOfFameScreen()),
     ),
     GoRoute(
       path: '/leaderboard',
-      builder: (context, state) => const _ComingSoonScreen(
-        title: 'LEADERBOARD',
-        phase: 'Phase 3',
-        detail:
-            'Serverpod PostgreSQL persistence, Ghost replays & top fighters.',
+      redirect: (_, _) => '/hall',
+    ),
+    GoRoute(
+      path: AppRoutes.arena,
+      pageBuilder: (context, state) =>
+          _fadePage(state, const ArenaHostScreen()),
+    ),
+    GoRoute(
+      path: AppRoutes.fight,
+      pageBuilder: (context, state) => _fadePage(
+        state,
+        ControllerScreen(initialCode: extractRoomCodeFromUri(state.uri)),
       ),
     ),
     GoRoute(
-      path: '/arena',
-      builder: (context, state) => const _ComingSoonScreen(
-        title: 'HOST ARENA',
-        phase: 'Phase 4A',
-        detail:
-            'Big-screen live display with QR join code & Serverpod streams.',
+      path: AppRoutes.crowd,
+      pageBuilder: (context, state) => _fadePage(
+        state,
+        CrowdRoarScreen(initialCode: extractRoomCodeFromUri(state.uri)),
       ),
     ),
     GoRoute(
-      path: '/join',
-      builder: (context, state) {
-        final code = state.uri.queryParameters['code'];
-        return _ComingSoonScreen(
-          title: 'JOIN ROOM',
-          phase: 'Phase 4',
-          detail: code != null && code.isNotEmpty
-              ? 'Room code detected: ${code.toUpperCase()} (Controller & Spectator arrive in Phase 4).'
-              : 'Player controller & Spectator Crowd Roar arrive in Phase 4.',
+      path: AppRoutes.join,
+      pageBuilder: (context, state) {
+        final code = extractRoomCodeFromUri(state.uri);
+        return _fadePage(
+          state,
+          JoinLandingScreen(initialCode: code),
         );
       },
     ),
   ],
 );
-
-class _ComingSoonScreen extends StatelessWidget {
-  const _ComingSoonScreen({
-    required this.title,
-    required this.phase,
-    required this.detail,
-  });
-
-  final String title;
-  final String phase;
-  final String detail;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                phase.toUpperCase(),
-                style: const TextStyle(
-                  color: AppTheme.roarCyan,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.5,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                detail,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: AppTheme.textMuted),
-              ),
-              const SizedBox(height: 20),
-              ElevatedButton(
-                onPressed: () => context.go('/sensor-lab'),
-                child: const Text('Open Sensor Lab'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}

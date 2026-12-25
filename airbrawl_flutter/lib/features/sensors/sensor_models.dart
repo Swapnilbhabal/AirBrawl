@@ -11,6 +11,9 @@ enum PunchTier { light, medium, heavy }
 /// Microphone/fallback charge mode for ROAR BLAST.
 enum ChargeMethod { scream, blow, holdButton }
 
+/// Active input scheme — strictly ONE may be active at a time during a fight.
+enum ControlScheme { touch, motion, keyboard }
+
 /// Lightweight immutable 3D vector for sensor processing (pure Dart).
 class Vec3 {
   const Vec3(this.x, this.y, this.z);
@@ -128,6 +131,7 @@ class CalibrationData {
     this.micAmbient = 0.0,
     this.micBlowMax = 0.0,
     this.chargeMethod = ChargeMethod.scream,
+    this.controlScheme,
     this.nickname = 'Fighter',
     this.reduceEffects = false,
   });
@@ -139,6 +143,7 @@ class CalibrationData {
   final double micAmbient;
   final double micBlowMax;
   final ChargeMethod chargeMethod;
+  final ControlScheme? controlScheme;
   final String nickname;
   final bool reduceEffects;
 
@@ -181,6 +186,7 @@ class CalibrationData {
     double? micAmbient,
     double? micBlowMax,
     ChargeMethod? chargeMethod,
+    ControlScheme? controlScheme,
     String? nickname,
     bool? reduceEffects,
   }) {
@@ -192,6 +198,7 @@ class CalibrationData {
       micAmbient: micAmbient ?? this.micAmbient,
       micBlowMax: micBlowMax ?? this.micBlowMax,
       chargeMethod: chargeMethod ?? this.chargeMethod,
+      controlScheme: controlScheme ?? this.controlScheme,
       nickname: nickname ?? this.nickname,
       reduceEffects: reduceEffects ?? this.reduceEffects,
     );
@@ -208,6 +215,7 @@ class CalibrationData {
     'micAmbient': micAmbient,
     'micBlowMax': micBlowMax,
     'chargeMethod': chargeMethod.name,
+    if (controlScheme != null) 'controlScheme': controlScheme!.name,
     'nickname': nickname,
     'reduceEffects': reduceEffects,
   };
@@ -229,6 +237,15 @@ class CalibrationData {
     for (final candidate in ChargeMethod.values) {
       if (candidate.name == methodName) {
         method = candidate;
+        break;
+      }
+    }
+
+    ControlScheme? scheme;
+    final rawScheme = json['controlScheme'];
+    for (final candidate in ControlScheme.values) {
+      if (candidate.name == rawScheme) {
+        scheme = candidate;
         break;
       }
     }
@@ -255,6 +272,7 @@ class CalibrationData {
       micAmbient: (_asFiniteDouble(json['micAmbient']) ?? 0.0).clamp(0.0, 1.0),
       micBlowMax: (_asFiniteDouble(json['micBlowMax']) ?? 0.0).clamp(0.0, 1.0),
       chargeMethod: method,
+      controlScheme: scheme,
       nickname: nickname,
       reduceEffects: json['reduceEffects'] == true,
     );

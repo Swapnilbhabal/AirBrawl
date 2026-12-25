@@ -13,6 +13,17 @@
 import 'dart:async' as _ida;
 import 'package:airbrawl_client/src/protocol/greetings/greeting.dart'
     as _isey5rj3;
+import 'package:airbrawl_client/src/protocol/leaderboard_entry.dart'
+    as _i704ypk7;
+import 'package:airbrawl_client/src/protocol/match_draft.dart' as _ifa0nexx;
+import 'package:airbrawl_client/src/protocol/match_record.dart' as _ip24t94e;
+import 'package:airbrawl_client/src/protocol/participant_role.dart'
+    as _im2t2qkz;
+import 'package:airbrawl_client/src/protocol/player_session.dart' as _ixlnbes5;
+import 'package:airbrawl_client/src/protocol/room_message.dart' as _ifxp9q0s;
+import 'package:airbrawl_client/src/protocol/room_snapshot.dart' as _i77qbbuv;
+import 'package:airbrawl_client/src/protocol/room_state.dart' as _i5fvbh61;
+import 'package:airbrawl_client/src/protocol/supported_side.dart' as _id9n9iur;
 import 'package:http/http.dart' as _i85jenna;
 import 'package:serverpod_auth_core_client/serverpod_auth_core_client.dart'
     as _iacc;
@@ -352,6 +363,217 @@ class EndpointJwtRefresh extends _iacc.EndpointRefreshJwtTokens {
       );
 }
 
+/// Public Hall of Fame endpoint returning top player scores from PostgreSQL.
+/// {@category Endpoint}
+class EndpointLeaderboard extends _isc.EndpointRef {
+  EndpointLeaderboard(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'leaderboard';
+
+  _ida.Future<List<_i704ypk7.LeaderboardEntry>> topScores({
+    required int limit,
+  }) => caller.callServerEndpoint<List<_i704ypk7.LeaderboardEntry>>(
+    'leaderboard',
+    'topScores',
+    {'limit': limit},
+  );
+}
+
+/// Persists completed Practice & Arena matches with authoritative server-side
+/// validation, clamping, and score computation.
+/// {@category Endpoint}
+class EndpointMatch extends _isc.EndpointRef {
+  EndpointMatch(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'match';
+
+  _ida.Future<_ip24t94e.MatchRecord> saveMatch(
+    String token,
+    _ifa0nexx.MatchDraft draft,
+  ) => caller.callServerEndpoint<_ip24t94e.MatchRecord>(
+    'match',
+    'saveMatch',
+    {
+      'token': token,
+      'draft': draft,
+    },
+  );
+
+  _ida.Future<List<_ip24t94e.MatchRecord>> getMyMatches(
+    String token, {
+    required int limit,
+  }) => caller.callServerEndpoint<List<_ip24t94e.MatchRecord>>(
+    'match',
+    'getMyMatches',
+    {
+      'token': token,
+      'limit': limit,
+    },
+  );
+}
+
+/// Anonymous identity & health-check endpoint.
+/// {@category Endpoint}
+class EndpointPlayer extends _isc.EndpointRef {
+  EndpointPlayer(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'player';
+
+  /// Cheap unauthenticated health check used by Settings -> Test Connection.
+  _ida.Future<String> ping() => caller.callServerEndpoint<String>(
+    'player',
+    'ping',
+    {},
+  );
+
+  /// Development-only LAN discovery endpoint returning the active IPv4 address
+  /// and configured API / web server ports as compact JSON so the Arena Host
+  /// QR code works seamlessly from phones on the same Wi-Fi without hardcoded
+  /// IPs or ports. In non-development modes `lanIp` is always `null`.
+  _ida.Future<String> lanInfo() => caller.callServerEndpoint<String>(
+    'player',
+    'lanInfo',
+    {},
+  );
+
+  /// Registers an anonymous player with a sanitized nickname and returns a
+  /// random persisted session token.
+  _ida.Future<_ixlnbes5.PlayerSession> registerPlayer(String nickname) =>
+      caller.callServerEndpoint<_ixlnbes5.PlayerSession>(
+        'player',
+        'registerPlayer',
+        {'nickname': nickname},
+      );
+
+  /// Updates nickname / lastSeenAt for an existing authenticated player.
+  _ida.Future<_ixlnbes5.PlayerSession> touch(
+    String token, {
+    String? nickname,
+  }) => caller.callServerEndpoint<_ixlnbes5.PlayerSession>(
+    'player',
+    'touch',
+    {
+      'token': token,
+      'nickname': nickname,
+    },
+  );
+}
+
+/// Arena room management & real-time bidirectional WebSocket streaming endpoint.
+/// {@category Endpoint}
+class EndpointRoom extends _isc.EndpointRef {
+  EndpointRoom(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'room';
+
+  _ida.Future<_i77qbbuv.RoomSnapshot> createRoom(String token) =>
+      caller.callServerEndpoint<_i77qbbuv.RoomSnapshot>(
+        'room',
+        'createRoom',
+        {'token': token},
+      );
+
+  _ida.Future<_i77qbbuv.RoomSnapshot> joinRoom(
+    String token,
+    String code,
+    _im2t2qkz.ParticipantRole role,
+    _id9n9iur.SupportedSide supportedSide,
+  ) => caller.callServerEndpoint<_i77qbbuv.RoomSnapshot>(
+    'room',
+    'joinRoom',
+    {
+      'token': token,
+      'code': code,
+      'role': role,
+      'supportedSide': supportedSide,
+    },
+  );
+
+  /// Reads full room snapshot from PostgreSQL (used by late joiners & lobby refresh).
+  _ida.Future<_i77qbbuv.RoomSnapshot> getRoom(
+    String token,
+    String code,
+  ) => caller.callServerEndpoint<_i77qbbuv.RoomSnapshot>(
+    'room',
+    'getRoom',
+    {
+      'token': token,
+      'code': code,
+    },
+  );
+
+  /// Marks a controller participant ready/not-ready and broadcasts update.
+  _ida.Future<_i77qbbuv.RoomSnapshot> setReady(
+    String token,
+    String code,
+    bool ready,
+  ) => caller.callServerEndpoint<_i77qbbuv.RoomSnapshot>(
+    'room',
+    'setReady',
+    {
+      'token': token,
+      'code': code,
+      'ready': ready,
+    },
+  );
+
+  /// Host-only transition of room state (`waiting` / `live` / `ended`).
+  _ida.Future<_i77qbbuv.RoomSnapshot> setRoomState(
+    String token,
+    String code,
+    _i5fvbh61.RoomState state,
+  ) => caller.callServerEndpoint<_i77qbbuv.RoomSnapshot>(
+    'room',
+    'setRoomState',
+    {
+      'token': token,
+      'code': code,
+      'state': state,
+    },
+  );
+
+  _ida.Future<void> leaveRoom(
+    String token,
+    String code,
+  ) => caller.callServerEndpoint<void>(
+    'room',
+    'leaveRoom',
+    {
+      'token': token,
+      'code': code,
+    },
+  );
+
+  /// Bidirectional Serverpod 4.2.0 WebSocket streaming channel for a room.
+  ///
+  /// Authorization:
+  /// - Validates `token` and room membership before relaying anything.
+  /// - Rejects messages violating sender role (`RoomHub.isMessageAllowed`).
+  /// - Rate limits spectators to ~15 roar messages/sec.
+  /// - Aggregates spectator roar every 100 ms into smoothed `roarUpdate` frames.
+  _ida.Stream<_ifxp9q0s.RoomMessage> roomChannel(
+    _ida.Stream<_ifxp9q0s.RoomMessage> inbound, {
+    required String token,
+    required String roomCode,
+  }) =>
+      caller.callStreamingServerEndpoint<
+        _ida.Stream<_ifxp9q0s.RoomMessage>,
+        _ifxp9q0s.RoomMessage
+      >(
+        'room',
+        'roomChannel',
+        {
+          'token': token,
+          'roomCode': roomCode,
+        },
+        {'inbound': inbound},
+      );
+}
+
 /// This is an example endpoint that returns a greeting message through
 /// its [hello] method.
 /// {@category Endpoint}
@@ -412,6 +634,14 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointJwtRefresh jwtRefresh = EndpointJwtRefresh(this);
 
+  late final EndpointLeaderboard leaderboard = EndpointLeaderboard(this);
+
+  late final EndpointMatch match = EndpointMatch(this);
+
+  late final EndpointPlayer player = EndpointPlayer(this);
+
+  late final EndpointRoom room = EndpointRoom(this);
+
   late final EndpointGreeting greeting = EndpointGreeting(this);
 
   late final Modules modules = Modules(this);
@@ -420,6 +650,10 @@ class Client extends _isc.ServerpodClientShared {
   Map<String, _isc.EndpointRef> get endpointRefLookup => {
     'emailIdp': emailIdp,
     'jwtRefresh': jwtRefresh,
+    'leaderboard': leaderboard,
+    'match': match,
+    'player': player,
+    'room': room,
     'greeting': greeting,
   };
 
