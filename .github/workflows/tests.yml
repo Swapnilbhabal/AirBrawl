@@ -18,7 +18,7 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: airbrawl_test
         ports:
-          - 5432:5432
+          - 9090:5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 10s
@@ -64,4 +64,4 @@ jobs:
 
       - name: Run tests
         working-directory: airbrawl_server
-        run: dart test
+        run: dart test --concurrency=1
