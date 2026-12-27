@@ -164,9 +164,19 @@ Developed as part of the **LightHouse × Serverpod Hackathon**.
 
 **Challenge 02 — Superpowers in Your Pocket**
 
-## 👥 Team
+## 👥 Team sudoroot
 
-**Team Name:** sudoroot
+**Team Members**
+
+| Name | GitHub Profile |
+|---|---|
+| Swapnil Bhabal | [@Swapnilbhabal](https://github.com/Swapnilbhabal) |
+| Adesh Srivastava | [@AdeshSrivastava-06](https://github.com/AdeshSrivastava-06) |
+| Aryan Nandvilkar | [@nandvilkararyan](https://github.com/nandvilkararyan) |
+| Daksh Vaskar | [@Daksh171](https://github.com/Daksh171) |
+| Arpit Turukmare | [@ArpitXopcodes](https://github.com/ArpitXopcodes) |
+
+**Project Repository:** [AirBrawl](https://github.com/Swapnilbhabal/AirBrawl)
 
 ---
 
