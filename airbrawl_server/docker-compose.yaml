@@ -7,7 +7,7 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_DB: airbrawl
-      POSTGRES_PASSWORD: "[REDACTED]"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
     volumes:
       - airbrawl_data:/var/lib/postgresql/data
 
@@ -15,7 +15,7 @@ services:
     image: redis:6.2.6
     ports:
       - "8091:6379"
-    command: redis-server --requirepass "o5_onKO_WgIj2TxMI2WzgKDsEe20sE4g"
+    command: redis-server --requirepass "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"
     environment:
       - REDIS_REPLICATION_MODE=master
 
@@ -27,7 +27,7 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_DB: airbrawl_test
-      POSTGRES_PASSWORD: "[REDACTED]"
+      POSTGRES_TEST_PASSWORD: "${POSTGRES_TEST_PASSWORD:?Set POSTGRES_TEST_PASSWORD in .env}"
     volumes:
       - airbrawl_test_data:/var/lib/postgresql/data
 
@@ -35,7 +35,7 @@ services:
     image: redis:6.2.6
     ports:
       - "9091:6379"
-    command: redis-server --requirepass "[REDACTED]"
+    command: redis-server --requirepass "${REDIS_TEST_PASSWORD:?Set REDIS_TEST_PASSWORD in .env}"
     environment:
       - REDIS_REPLICATION_MODE=master
 

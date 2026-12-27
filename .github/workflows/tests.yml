@@ -28,7 +28,7 @@ jobs:
     env:
       VERSION: '4.2.0'
       SERVERPOD_PASSWORD_database: 'postgres'
-      SERVERPOD_PASSWORD_redis: '[REDACTED]'
+      SERVERPOD_PASSWORD_redis: 'ci-only-test-password'
 
     steps:
       - uses: actions/checkout@v4
