@@ -28,23 +28,42 @@ class PlayerEndpoint extends Endpoint {
     final apiCfg = session.serverpod.config.apiServer;
     final webCfg = session.serverpod.config.webServer;
     final lanIp = isDev ? await LanNetwork.detectActiveIpv4() : null;
+    final configuredApiUrl = Uri(
+      scheme: apiCfg.publicScheme,
+      host: apiCfg.publicHost,
+      port: apiCfg.publicPort,
+      path: '/',
+    ).toString();
     final apiUrl = lanIp != null
         ? Uri(
             scheme: apiCfg.publicScheme,
             host: lanIp,
             port: apiCfg.publicPort,
           ).toString()
-        : Uri(
-            scheme: apiCfg.publicScheme,
-            host: apiCfg.publicHost,
-            port: apiCfg.publicPort,
-          ).toString();
+        : LanNetwork.resolveApiUrlForRequest(
+            configuredApiUrl: configuredApiUrl,
+            requestHost: webCfg?.publicHost,
+            isDevelopmentMode: isDev,
+          );
+    final configuredWebOrigin = webCfg != null
+        ? Uri(
+            scheme: webCfg.publicScheme,
+            host: webCfg.publicHost,
+            port: webCfg.publicPort,
+          ).origin
+        : null;
+    final webOrigin = LanNetwork.resolveWebOriginForRequest(
+      configuredWebOrigin: configuredWebOrigin,
+      apiHost: apiCfg.publicHost,
+      isDevelopmentMode: isDev,
+    );
     return jsonEncode(<String, Object?>{
       'lanIp': lanIp,
       'apiScheme': apiCfg.publicScheme,
       'apiPort': apiCfg.publicPort,
       'webScheme': webCfg?.publicScheme,
       'webPort': webCfg?.publicPort,
+      'webOrigin': webOrigin,
       'apiUrl': apiUrl,
       'isDevelopment': isDev,
     });

@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:airbrawl/core/api/lan_url_helper.dart';
 import 'package:airbrawl/core/config/roar_blast_config.dart';
 import 'package:airbrawl/core/config/sensor_config.dart';
 import 'package:airbrawl/core/platform/haptics_service.dart';
 import 'package:airbrawl/features/sensors/mic_level_interface.dart';
+import 'package:airbrawl/features/sensors/motion_sensor_service.dart';
+import 'package:airbrawl/features/sensors/permission_rationale_dialog.dart';
 import 'package:airbrawl/features/sensors/sensor_input_service.dart';
 import 'package:airbrawl/features/sensors/sensor_models.dart';
 import 'package:airbrawl/providers/backend_providers.dart';
@@ -58,12 +61,17 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
   bool _p2TakenByOther = false;
   String? _slotStatusNote;
   String? _activeServerUrl;
+  MicPermissionState _micPermission = MicPermissionState.unknown;
+  bool _micRequestInFlight = false;
+  bool _micSkippedByUser = false;
 
   StreamController<RoomMessage>? _outbound;
   StreamSubscription<RoomMessage>? _inboundSub;
   StreamSubscription<PunchEvent>? _punchSub;
   StreamSubscription<GuardChanged>? _guardSub;
   StreamSubscription<double>? _micSub;
+  StreamSubscription<MotionStatusInfo>? _motionStatusSub;
+  int _motionRequestSeq = 0;
   Timer? _pingTimer;
   Timer? _reconnectTimer;
 
@@ -200,7 +208,7 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
         });
       }
       if (_useMotion) {
-        _enableMotion();
+        unawaited(_enableMotion(fromUserTap: false));
       }
     } catch (e) {
       if (mounted) {
@@ -303,37 +311,84 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
     }
   }
 
-  void _enableMotion({bool fromUserTap = false}) {
+  Future<void> _enableMotion({bool fromUserTap = false}) async {
+    final requestSeq = ++_motionRequestSeq;
     _disableMotion();
-    _sensors.startMotion();
-    if (_sensors.motionStatus == MotionSensorStatus.unavailable) {
-      final reason = kIsWeb
-          ? 'Motion sensors are unavailable in mobile browsers over HTTP LAN (browsers require HTTPS). Use TOUCH PAD here, or use the AirBrawl Android app for Motion controls.'
-          : 'Motion sensors are unavailable on this device. Using TOUCH PAD instead.';
-      if (mounted) {
+
+    final status = await _sensors.startMotionAsync(
+      fromUserGesture: fromUserTap,
+    );
+    if (!mounted || requestSeq != _motionRequestSeq) return;
+
+    if (_isDefinitiveMotionUnavailable(status.state)) {
+      _sensors.stopMotion();
+      final reason = (status.message != null && status.message!.isNotEmpty)
+          ? status.message!
+          : motionMessageForState(
+              status.state,
+              isSecureContext: status.isSecureContext,
+              hasDeviceOrientation: status.hasDeviceOrientation,
+            );
+      setState(() {
+        _useMotion = false;
+        _controlModeNote = reason;
+      });
+      if (fromUserTap) {
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        messenger?.hideCurrentSnackBar();
+        messenger?.showSnackBar(
+          SnackBar(
+            content: Text(reason),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+      return;
+    }
+
+    setState(() {
+      _useMotion = true;
+      _controlModeNote = status.state == MotionAvailabilityState.active
+          ? null
+          : ((status.message != null && status.message!.isNotEmpty)
+                ? status.message
+                : motionMessageForState(
+                    status.state,
+                    isSecureContext: status.isSecureContext,
+                    hasDeviceOrientation: status.hasDeviceOrientation,
+                  ));
+    });
+
+    _motionStatusSub = _sensors.motionStatusStream.listen((next) {
+      if (!mounted || requestSeq != _motionRequestSeq) return;
+      if (_isDefinitiveMotionUnavailable(next.state)) {
+        final reason = (next.message != null && next.message!.isNotEmpty)
+            ? next.message!
+            : motionMessageForState(
+                next.state,
+                isSecureContext: next.isSecureContext,
+                hasDeviceOrientation: next.hasDeviceOrientation,
+              );
+        _disableMotion();
         setState(() {
           _useMotion = false;
           _controlModeNote = reason;
         });
-        if (fromUserTap) {
-          final messenger = ScaffoldMessenger.maybeOf(context);
-          messenger?.hideCurrentSnackBar();
-          messenger?.showSnackBar(
-            SnackBar(
-              content: Text(reason),
-              duration: const Duration(seconds: 4),
-            ),
-          );
-        }
+        return;
       }
-      return;
-    }
-    if (mounted) {
       setState(() {
-        _useMotion = true;
-        _controlModeNote = null;
+        _controlModeNote = next.state == MotionAvailabilityState.active
+            ? null
+            : ((next.message != null && next.message!.isNotEmpty)
+                  ? next.message
+                  : motionMessageForState(
+                      next.state,
+                      isSecureContext: next.isSecureContext,
+                      hasDeviceOrientation: next.hasDeviceOrientation,
+                    ));
       });
-    }
+    });
+
     _punchSub = _sensors.punchStream.listen((punch) {
       if (punch.isManual) return;
       _sendPunch(punch.kind, punch.tier);
@@ -362,7 +417,9 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
     if (!kIsWeb) {
       unawaited(
         _sensors.checkMicPermission().then((perm) async {
-          if (perm == MicPermissionState.granted && mounted && _useMotion) {
+          if (!mounted) return;
+          setState(() => _micPermission = perm);
+          if (perm == MicPermissionState.granted && _useMotion) {
             await _sensors.startMic(autoCalibrate: true);
           }
         }),
@@ -370,13 +427,49 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
     }
   }
 
+  Future<void> _requestAndroidMicWithRationale() async {
+    if (kIsWeb || _micRequestInFlight) return;
+    _micRequestInFlight = true;
+    try {
+      final agreed = await showMicPermissionRationaleDialog(context);
+      if (!mounted) return;
+      if (!agreed) {
+        setState(() => _micSkippedByUser = true);
+        return;
+      }
+      final requested = await _sensors.requestMicPermission();
+      if (!mounted) return;
+      setState(() {
+        _micPermission = requested;
+        _micSkippedByUser = false;
+      });
+      if (requested == MicPermissionState.granted && _useMotion) {
+        final started = await _sensors.startMic(autoCalibrate: true);
+        if (mounted) {
+          setState(() => _micPermission = started);
+        }
+      }
+    } finally {
+      _micRequestInFlight = false;
+    }
+  }
+
+  static bool _isDefinitiveMotionUnavailable(MotionAvailabilityState state) {
+    return state == MotionAvailabilityState.insecureContext ||
+        state == MotionAvailabilityState.permissionRequired ||
+        state == MotionAvailabilityState.permissionDenied ||
+        state == MotionAvailabilityState.unsupported;
+  }
+
   void _disableMotion() {
     _punchSub?.cancel();
     _guardSub?.cancel();
     _micSub?.cancel();
+    _motionStatusSub?.cancel();
     _punchSub = null;
     _guardSub = null;
     _micSub = null;
+    _motionStatusSub = null;
     _sensors.stopMotion();
     if (!kIsWeb) {
       unawaited(_sensors.stopMic());
@@ -561,11 +654,13 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
         if (_error != null) ...<Widget>[
           const SizedBox(height: 8),
           Text(_error!, style: const TextStyle(color: Colors.redAccent)),
-          const SizedBox(height: 4),
-          const Text(
-            'Tip: Check that your phone and laptop are on the same Wi-Fi, Windows Firewall allows inbound TCP on the Serverpod API port, and Settings → Advanced — Server URL matches the API URL shown on the Arena Host.',
-            style: TextStyle(fontSize: 11, color: Colors.white70),
-          ),
+          if (!LanUrlHelper.isDeployedOrigin(Uri.base)) ...<Widget>[
+            const SizedBox(height: 4),
+            const Text(
+              'Tip: Check that your phone and laptop are on the same Wi-Fi, Windows Firewall allows inbound TCP on the Serverpod API port, and Settings → Advanced — Server URL matches the API URL shown on the Arena Host.',
+              style: TextStyle(fontSize: 11, color: Colors.white70),
+            ),
+          ],
         ],
         const SizedBox(height: 16),
         ElevatedButton.icon(
@@ -619,8 +714,9 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
           onSelectionChanged: (sel) {
             final wantMotion = sel.first;
             if (wantMotion) {
-              _enableMotion(fromUserTap: true);
+              unawaited(_enableMotion(fromUserTap: true));
             } else {
+              _motionRequestSeq++;
               _disableMotion();
               setState(() {
                 _useMotion = false;
@@ -687,7 +783,7 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
             ),
           ),
         const SizedBox(height: 16),
-        if (_useMotion)
+        if (_useMotion) ...<Widget>[
           const Card(
             child: Padding(
               padding: EdgeInsets.all(20),
@@ -697,8 +793,31 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               ),
             ),
-          )
-        else ...<Widget>[
+          ),
+          if (!kIsWeb &&
+              !_micSkippedByUser &&
+              _micPermission != MicPermissionState.granted &&
+              _micPermission != MicPermissionState.unavailable) ...<Widget>[
+            const SizedBox(height: 10),
+            if (_micPermission == MicPermissionState.denied ||
+                _micPermission == MicPermissionState.permanentlyDenied)
+              MicPermissionDeniedBanner(
+                permanentlyDenied:
+                    _micPermission == MicPermissionState.permanentlyDenied,
+                onOpenSettings: () => unawaited(_sensors.openMicSettings()),
+                onUseHoldFallback: () =>
+                    setState(() => _micSkippedByUser = true),
+              )
+            else
+              OutlinedButton.icon(
+                onPressed: _micRequestInFlight
+                    ? null
+                    : () => unawaited(_requestAndroidMicWithRationale()),
+                icon: const Icon(Icons.mic_rounded, size: 18),
+                label: const Text('Enable Mic for ROAR BLAST'),
+              ),
+          ],
+        ] else ...<Widget>[
           Row(
             children: <Widget>[
               Expanded(

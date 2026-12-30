@@ -34,7 +34,10 @@ enum _HostPhase { lobby, fighting, results }
 /// controllers, supports `SIMULATE PLAYERS` + dual keyboard (`P1: W/A/D S SPACE`
 /// & `P2: ↑/←/→ ↓ ENTER`), and saves Arena matches to PostgreSQL.
 class ArenaHostScreen extends ConsumerStatefulWidget {
-  const ArenaHostScreen({super.key});
+  const ArenaHostScreen({super.key, this.pageUri});
+
+  /// Optional page URI override used in tests; defaults to `Uri.base`.
+  final Uri? pageUri;
 
   @override
   ConsumerState<ArenaHostScreen> createState() => _ArenaHostScreenState();
@@ -57,6 +60,8 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
 
   _HostPhase _phase = _HostPhase.lobby;
   bool _creatingRoom = false;
+  bool _reconnectingChannel = false;
+  int _roomGeneration = 0;
   bool _simulatingPlayers = false;
   String? _error;
   String? _roomCode;
@@ -90,58 +95,216 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
     unawaited(_createRoom());
   }
 
-  Future<void> _createRoom() async {
-    if (_creatingRoom) return;
-    setState(() {
-      _creatingRoom = true;
-      _error = null;
-    });
+  Uri get _effectivePageUri => widget.pageUri ?? Uri.base;
+
+  bool get _isDeployedSession =>
+      LanUrlHelper.isDeployedOrigin(_effectivePageUri) ||
+      _lanInfo?.isDevelopment == false;
+
+  bool get _hasValidRoom => LanUrlHelper.isValidRoomCode(_roomCode);
+
+  void _closeChannel() {
+    final sub = _inboundSub;
+    final out = _outbound;
+    _inboundSub = null;
+    _outbound = null;
+    // Do not await cancel()/close(): a dropped WebSocket or unlistened
+    // single-subscription outbound stream can stall teardown indefinitely,
+    // while _roomGeneration guarantees stale callbacks are ignored.
+    if (sub != null) unawaited(sub.cancel());
+    if (out != null && !out.isClosed) unawaited(out.close());
+  }
+
+  Future<void> _safeLeaveRoom(Client client, String token, String code) async {
     try {
+      await client.room.leaveRoom(token, code);
+    } catch (_) {}
+  }
+
+  void _openChannelForRoom({
+    required Client client,
+    required String token,
+    required String code,
+    required int generation,
+  }) {
+    final outbound = StreamController<RoomMessage>();
+    _outbound = outbound;
+    final inbound = client.room.roomChannel(
+      outbound.stream,
+      token: token,
+      roomCode: code,
+    );
+    _inboundSub = inbound.listen(
+      _handleRoomMessage,
+      onError: (e) {
+        if (!mounted || generation != _roomGeneration) return;
+        setState(() => _error = 'Live stream error: $e');
+      },
+      onDone: () {
+        if (!mounted || generation != _roomGeneration) return;
+        if (_hasValidRoom && _error == null && _phase != _HostPhase.results) {
+          setState(
+            () => _error = 'Live stream disconnected — tap Retry to reconnect.',
+          );
+        }
+      },
+    );
+  }
+
+  Future<void> _retry() async {
+    if (_creatingRoom || _reconnectingChannel) return;
+    if (_hasValidRoom && _client != null && _token != null) {
+      await _reconnectRoomChannel();
+      return;
+    }
+    await _createRoom(forceNew: false);
+  }
+
+  Future<void> _reconnectRoomChannel() async {
+    if (_reconnectingChannel || _creatingRoom) return;
+    final client = _client;
+    final token = _token;
+    final code = _roomCode;
+    if (client == null ||
+        token == null ||
+        !LanUrlHelper.isValidRoomCode(code)) {
+      await _createRoom(forceNew: false);
+      return;
+    }
+
+    final gen = ++_roomGeneration;
+    if (mounted) {
+      setState(() {
+        _reconnectingChannel = true;
+        _error = null;
+      });
+    }
+
+    try {
+      _closeChannel();
+      if (!mounted || gen != _roomGeneration) return;
+
+      _openChannelForRoom(
+        client: client,
+        token: token,
+        code: code!,
+        generation: gen,
+      );
+
+      if (mounted && gen == _roomGeneration) {
+        setState(() {
+          _reconnectingChannel = false;
+          _error = null;
+        });
+      }
+      await _refreshSnapshot();
+    } catch (e) {
+      if (mounted && gen == _roomGeneration) {
+        setState(() {
+          _reconnectingChannel = false;
+          _error = 'Could not reconnect live stream — tap Retry.\n$e';
+        });
+      }
+    }
+  }
+
+  Future<void> _createRoom({bool forceNew = false}) async {
+    if (_creatingRoom) return;
+    if (!forceNew && _hasValidRoom) {
+      await _reconnectRoomChannel();
+      return;
+    }
+
+    final prevClient = _client;
+    final prevToken = _token;
+    final prevCode = _roomCode;
+    final gen = ++_roomGeneration;
+
+    if (mounted) {
+      setState(() {
+        _creatingRoom = true;
+        _reconnectingChannel = false;
+        _error = null;
+        if (forceNew) {
+          _roomCode = null;
+        }
+      });
+    }
+
+    try {
+      _closeChannel();
+      if (!mounted || gen != _roomGeneration) return;
+
+      if (forceNew &&
+          prevClient != null &&
+          prevToken != null &&
+          LanUrlHelper.isValidRoomCode(prevCode)) {
+        unawaited(_safeLeaveRoom(prevClient, prevToken, prevCode!));
+      }
+
       final client = await ref.read(airbrawlClientProvider.future);
+      if (!mounted || gen != _roomGeneration) return;
       final session = await ref.read(playerSessionProvider.future);
+      if (!mounted || gen != _roomGeneration) return;
       _client = client;
       _token = session.token;
 
       ServerLanInfo? detectedLan;
-      try {
-        detectedLan = ServerLanInfo.tryParseJson(
-          await client.player.lanInfo(),
-        );
-      } catch (_) {}
+      if (!LanUrlHelper.isDeployedOrigin(_effectivePageUri)) {
+        try {
+          detectedLan = ServerLanInfo.tryParseJson(
+            await client.player.lanInfo(),
+          );
+        } catch (_) {}
+        if (!mounted || gen != _roomGeneration) return;
+      }
 
       final snapshot = await client.room.createRoom(session.token);
-      final code = snapshot.room.code;
+      if (!mounted || gen != _roomGeneration) return;
+      final code = snapshot.room.code.trim().toUpperCase();
+      if (!LanUrlHelper.isValidRoomCode(code)) {
+        throw StateError('Server returned an invalid room code: "$code"');
+      }
 
-      await _inboundSub?.cancel();
-      await _outbound?.close();
-      final outbound = StreamController<RoomMessage>();
-      _outbound = outbound;
-      final inbound = client.room.roomChannel(
-        outbound.stream,
-        token: session.token,
-        roomCode: code,
-      );
-      _inboundSub = inbound.listen(
-        _handleRoomMessage,
-        onError: (e) {
-          if (mounted) setState(() => _error = 'Live stream error: $e');
-        },
-      );
+      // Persist the valid room code before opening the live stream so a
+      // transient channel failure can reconnect instead of creating a duplicate.
+      setState(() {
+        _roomCode = code;
+        _lanInfo = detectedLan;
+        _applySnapshot(snapshot);
+      });
 
-      if (mounted) {
+      try {
+        _openChannelForRoom(
+          client: client,
+          token: session.token,
+          code: code,
+          generation: gen,
+        );
+      } catch (streamErr) {
+        if (mounted && gen == _roomGeneration) {
+          setState(() {
+            _creatingRoom = false;
+            _error =
+                'Room created, but live stream failed — tap Retry to reconnect.\n$streamErr';
+          });
+        }
+        return;
+      }
+
+      if (mounted && gen == _roomGeneration) {
         setState(() {
-          _roomCode = code;
-          _lanInfo = detectedLan;
           _creatingRoom = false;
-          _applySnapshot(snapshot);
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && gen == _roomGeneration) {
         setState(() {
+          _roomCode = null;
           _creatingRoom = false;
-          _error =
-              'Server unreachable — you can still click SIMULATE PLAYERS!\n$e';
+          _error = _isDeployedSession
+              ? 'Could not create an arena room. Check your connection and tap Retry.\n$e'
+              : 'Server unreachable — you can still click SIMULATE PLAYERS!\n$e';
         });
       }
     }
@@ -470,13 +633,35 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
     return KeyEventResult.ignored;
   }
 
-  ({String url, bool usesLocalhostFallback}) _joinUrlInfo() {
+  ({String url, bool usesLocalhostFallback, bool isValid}) _joinUrlInfo() {
+    String? fallbackWebOrigin;
+    if (_isDeployedSession) {
+      final serverWebOrigin = _lanInfo?.webOrigin?.trim();
+      final parsedServerOrigin =
+          (serverWebOrigin != null && serverWebOrigin.isNotEmpty)
+          ? Uri.tryParse(serverWebOrigin)
+          : null;
+      final serverOriginValid =
+          parsedServerOrigin != null &&
+          (parsedServerOrigin.scheme == 'https' ||
+              parsedServerOrigin.scheme == 'http') &&
+          parsedServerOrigin.host.isNotEmpty &&
+          !LanUrlHelper.isLocalhostHost(parsedServerOrigin.host) &&
+          !LanUrlHelper.isPlaceholderHost(parsedServerOrigin.host) &&
+          !LanUrlHelper.isPrivateLanIpv4(parsedServerOrigin.host);
+
+      fallbackWebOrigin = serverOriginValid
+          ? parsedServerOrigin.origin
+          : LanUrlHelper.deriveServerpodCloudWebOrigin(_client?.host);
+    }
     return LanUrlHelper.buildArenaJoinUrl(
-      pageUri: Uri.base,
-      roomCode: _roomCode ?? '----',
+      pageUri: _effectivePageUri,
+      roomCode: _roomCode,
       detectedLanIp: _lanInfo?.lanIp,
       fallbackWebPort: _lanInfo?.webPort,
       fallbackWebScheme: _lanInfo?.webScheme,
+      isDevelopment: _isDeployedSession ? false : _lanInfo?.isDevelopment,
+      fallbackWebOrigin: fallbackWebOrigin,
     );
   }
 
@@ -490,12 +675,12 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
 
   @override
   void dispose() {
+    _roomGeneration++;
     _ticker?.dispose();
     _repaintTick.dispose();
     _focusNode.dispose();
     _backdropCache.dispose();
-    _inboundSub?.cancel();
-    _outbound?.close();
+    _closeChannel();
     unawaited(_audio.stopRoarChargeLoop());
     unawaited(_audio.stopCrowdAmbience());
     unawaited(_audio.stopResultTheme());
@@ -534,10 +719,20 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
   }
 
   Widget _buildLobby() {
-    final code = _roomCode ?? '----';
+    final hasValidCode = LanUrlHelper.isValidRoomCode(_roomCode);
+    final code = hasValidCode ? _roomCode!.trim().toUpperCase() : '----';
     final joinInfo = _joinUrlInfo();
+    final canShowQr =
+        hasValidCode && joinInfo.isValid && joinInfo.url.isNotEmpty;
     final url = joinInfo.url;
-    final apiHint = _lanInfo?.apiUrl;
+    final showLanWarning =
+        !_isDeployedSession &&
+        canShowQr &&
+        joinInfo.usesLocalhostFallback &&
+        _error == null;
+    final apiHint = (!_isDeployedSession && _lanInfo?.isDevelopment == true)
+        ? _lanInfo?.apiUrl
+        : null;
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -558,27 +753,29 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
                             _error!,
                             style: const TextStyle(color: Colors.orangeAccent),
                           ),
-                          const SizedBox(height: 6),
-                          const Text(
-                            'LAN tip: make sure the laptop and phone are on the same Wi-Fi, Serverpod is running, and Windows Firewall allows inbound TCP on the API & web ports.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.white70,
+                          if (!_isDeployedSession) ...<Widget>[
+                            const SizedBox(height: 6),
+                            const Text(
+                              'LAN tip: make sure the laptop and phone are on the same Wi-Fi, Serverpod is running, and Windows Firewall allows inbound TCP on the API & web ports.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.white70,
+                              ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
                   ),
                 ),
-              if (joinInfo.usesLocalhostFallback && _error == null)
+              if (showLanWarning)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 12),
                   child: Card(
                     child: Padding(
                       padding: EdgeInsets.all(12),
                       child: Text(
-                        'LAN IP not detected — this QR code uses localhost and will only work on this laptop. Connect both devices to the same Wi-Fi or restart the server, then press Retry LAN Detection.',
+                        'LAN IP not detected — this QR code uses localhost and will only work on this laptop. Connect both devices to the same Wi-Fi or restart the server, then press Retry.',
                         style: TextStyle(
                           fontSize: 12,
                           color: Colors.orangeAccent,
@@ -611,11 +808,65 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
                             ),
                           ),
                           const SizedBox(height: 8),
-                          Container(
-                            color: Colors.white,
-                            padding: const EdgeInsets.all(10),
-                            child: QrImageView(data: url, size: 170),
-                          ),
+                          if (canShowQr)
+                            Container(
+                              color: Colors.white,
+                              padding: const EdgeInsets.all(10),
+                              child: QrImageView(
+                                data: url,
+                                size: 170,
+                                semanticsLabel: url,
+                              ),
+                            )
+                          else
+                            Container(
+                              width: 190,
+                              height: 190,
+                              padding: const EdgeInsets.all(16),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: Colors.white10,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: Colors.white24),
+                              ),
+                              child: _creatingRoom
+                                  ? const Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: <Widget>[
+                                        CircularProgressIndicator(),
+                                        SizedBox(height: 12),
+                                        Text(
+                                          'Creating room...',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.white70,
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: <Widget>[
+                                        const Icon(
+                                          Icons.qr_code_2_rounded,
+                                          size: 40,
+                                          color: Colors.orangeAccent,
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          hasValidCode && _isDeployedSession
+                                              ? 'Join URL unavailable.\nShare code $code manually or tap Retry.'
+                                              : 'Room unavailable.\nTap Retry to generate a valid QR code.',
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.white70,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                            ),
                           const SizedBox(height: 6),
                           const Text(
                             'Scan to choose Fighter or Crowd',
@@ -625,20 +876,21 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
                             ),
                           ),
                           const SizedBox(height: 6),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 320),
-                            child: SelectableText(
-                              url,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: joinInfo.usesLocalhostFallback
-                                    ? Colors.orangeAccent
-                                    : Colors.cyanAccent,
+                          if (canShowQr)
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 320),
+                              child: SelectableText(
+                                url,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: joinInfo.usesLocalhostFallback
+                                      ? Colors.orangeAccent
+                                      : Colors.cyanAccent,
+                                ),
                               ),
                             ),
-                          ),
                           const SizedBox(height: 8),
                           Wrap(
                             spacing: 8,
@@ -646,14 +898,20 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
                             alignment: WrapAlignment.center,
                             children: <Widget>[
                               OutlinedButton.icon(
-                                onPressed: () => _copyJoinUrl(url),
+                                onPressed: canShowQr
+                                    ? () => _copyJoinUrl(url)
+                                    : null,
                                 icon: const Icon(Icons.copy_rounded, size: 16),
                                 label: const Text('Copy Link'),
                               ),
-                              if (joinInfo.usesLocalhostFallback ||
+                              if (!canShowQr ||
+                                  joinInfo.usesLocalhostFallback ||
                                   _error != null)
                                 OutlinedButton.icon(
-                                  onPressed: _creatingRoom ? null : _createRoom,
+                                  onPressed:
+                                      (_creatingRoom || _reconnectingChannel)
+                                      ? null
+                                      : _retry,
                                   icon: const Icon(
                                     Icons.refresh_rounded,
                                     size: 16,
@@ -862,7 +1120,7 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
                           _p1Ready = false;
                           _p2Ready = false;
                         });
-                        unawaited(_createRoom());
+                        unawaited(_createRoom(forceNew: true));
                       },
                       icon: const Icon(Icons.group_add_rounded),
                       label: const Text('NEW PLAYERS'),

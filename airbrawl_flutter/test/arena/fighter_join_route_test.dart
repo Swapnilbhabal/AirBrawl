@@ -34,11 +34,19 @@ void main() {
         ),
         'PQ7K',
       );
+      expect(
+        extractRoomCodeFromUri(
+          Uri.parse('https://airbrawl.serverpod.space/#/join?code=ab7k'),
+        ),
+        'AB7K',
+      );
     });
 
-    test('returns null when missing or blank', () {
+    test('returns null when missing, blank, or invalid placeholder', () {
       expect(extractRoomCodeFromUri(Uri.parse('/fight')), isNull);
       expect(extractRoomCodeFromUri(Uri.parse('/fight?code=   ')), isNull);
+      expect(extractRoomCodeFromUri(Uri.parse('/join?code=----')), isNull);
+      expect(extractRoomCodeFromUri(Uri.parse('/join?code=AB')), isNull);
     });
   });
 

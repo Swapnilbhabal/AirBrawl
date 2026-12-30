@@ -1,3 +1,4 @@
+import 'package:airbrawl/core/api/lan_url_helper.dart';
 import 'package:airbrawl/core/platform/orientation_manager.dart';
 import 'package:airbrawl/features/arena/arena_host_screen.dart';
 import 'package:airbrawl/features/arena/controller_screen.dart';
@@ -32,18 +33,18 @@ CustomTransitionPage<void> _fadePage(GoRouterState state, Widget child) {
   );
 }
 
-/// Extracts a room code from normal query parameters (`/fight?code=ABCD`) or
-/// hash-fragment links (`/#/join?code=ABCD`) received from deep links.
+/// Extracts a valid room code from normal query parameters (`/fight?code=ABCD`)
+/// or hash-fragment links (`/#/join?code=ABCD`) received from deep links.
 String? extractRoomCodeFromUri(Uri uri) {
-  final direct = uri.queryParameters['code']?.trim();
-  if (direct != null && direct.isNotEmpty) {
-    return direct.toUpperCase();
+  final direct = uri.queryParameters['code']?.trim().toUpperCase();
+  if (LanUrlHelper.isValidRoomCode(direct)) {
+    return direct;
   }
   if (uri.fragment.contains('?')) {
     final fragUri = Uri.tryParse(uri.fragment);
-    final fromFrag = fragUri?.queryParameters['code']?.trim();
-    if (fromFrag != null && fromFrag.isNotEmpty) {
-      return fromFrag.toUpperCase();
+    final fromFrag = fragUri?.queryParameters['code']?.trim().toUpperCase();
+    if (LanUrlHelper.isValidRoomCode(fromFrag)) {
+      return fromFrag;
     }
   }
   return null;

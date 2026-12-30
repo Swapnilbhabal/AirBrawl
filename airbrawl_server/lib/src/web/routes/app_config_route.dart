@@ -27,6 +27,25 @@ class AppConfigRoute extends WidgetRoute {
       requestHost: hostHeader,
       isDevelopmentMode: isDevelopmentMode,
     );
+    if (!isDevelopmentMode) {
+      final parsed = Uri.tryParse(effectiveApiUrl);
+      if (effectiveApiUrl.trim().isEmpty ||
+          parsed == null ||
+          parsed.host.isEmpty ||
+          LanNetwork.isLocalhost(parsed.host) ||
+          LanNetwork.isPlaceholderHost(parsed.host) ||
+          LanNetwork.isPrivateLanIpv4(parsed.host)) {
+        session.log(
+          'AppConfigRoute refused to serve invalid production API URL '
+          '"$_configuredApiUrl" for host "$hostHeader". '
+          'Check apiServer.publicHost config.',
+          level: LogLevel.error,
+        );
+        throw StateError(
+          'Production API URL is not configured for host "$hostHeader".',
+        );
+      }
+    }
     return AppConfigWidget(apiUrl: effectiveApiUrl);
   }
 }
@@ -36,5 +55,6 @@ extension on ServerConfig {
     scheme: publicScheme,
     host: publicHost,
     port: publicPort,
+    path: '/',
   );
 }

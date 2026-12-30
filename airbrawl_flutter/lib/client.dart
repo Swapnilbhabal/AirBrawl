@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:airbrawl/core/api/lan_url_helper.dart';
 import 'package:airbrawl_client/airbrawl_client.dart';
+import 'package:flutter/foundation.dart';
 import 'package:serverpod_auth_idp_flutter/serverpod_auth_idp_flutter.dart';
 import 'package:serverpod_flutter/serverpod_flutter.dart';
 
@@ -25,7 +27,13 @@ final serverUrl = getServerUrl();
 late final Client client;
 
 Future<void> initializeClient() async {
-  client = Client(await serverUrl)
+  final resolved = LanUrlHelper.resolveEffectiveApiUrl(
+    configuredApiUrl: await serverUrl,
+    pageUri: Uri.base,
+    isWeb: kIsWeb,
+  );
+  final effectiveUrl = resolved.endsWith('/') ? resolved : '$resolved/';
+  client = Client(effectiveUrl)
     ..connectivityMonitor = FlutterConnectivityMonitor()
     ..authSessionManager = FlutterAuthSessionManager();
   unawaited(client.auth.initialize());

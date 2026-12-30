@@ -73,5 +73,114 @@ void main() {
         );
       },
     );
+
+    test(
+      'prevents localhost or examplepod placeholder from leaking in production',
+      () {
+        expect(
+          LanNetwork.resolveApiUrlForRequest(
+            configuredApiUrl: 'http://localhost:8080/',
+            requestHost: 'airbrawl.serverpod.space',
+            isDevelopmentMode: false,
+          ),
+          'https://airbrawl.api.serverpod.space/',
+        );
+        expect(
+          LanNetwork.resolveApiUrlForRequest(
+            configuredApiUrl: 'http://127.0.0.1:8080/',
+            requestHost: 'airbrawl.serverpod.space',
+            isDevelopmentMode: false,
+          ),
+          'https://airbrawl.api.serverpod.space/',
+        );
+        expect(
+          LanNetwork.resolveApiUrlForRequest(
+            configuredApiUrl: 'https://api.examplepod.com/',
+            requestHost: 'airbrawl.serverpod.space',
+            isDevelopmentMode: false,
+          ),
+          'https://airbrawl.api.serverpod.space/',
+        );
+        expect(
+          LanNetwork.resolveApiUrlForRequest(
+            configuredApiUrl: 'https://airbrawl.api.serverpod.space/',
+            requestHost: 'airbrawl.serverpod.space',
+            isDevelopmentMode: false,
+          ),
+          'https://airbrawl.api.serverpod.space/',
+        );
+        // Custom non-serverpod.space domains never silently return localhost or placeholder
+        expect(
+          LanNetwork.resolveApiUrlForRequest(
+            configuredApiUrl: 'http://localhost:8080/',
+            requestHost: 'play.customarena.gg',
+            isDevelopmentMode: false,
+          ),
+          isEmpty,
+        );
+        expect(
+          LanNetwork.resolveApiUrlForRequest(
+            configuredApiUrl: 'https://api.examplepod.com/',
+            requestHost: 'play.customarena.gg',
+            isDevelopmentMode: false,
+          ),
+          isEmpty,
+        );
+        expect(
+          LanNetwork.resolveApiUrlForRequest(
+            configuredApiUrl: 'https://api.customarena.gg/',
+            requestHost: 'play.customarena.gg',
+            isDevelopmentMode: false,
+          ),
+          'https://api.customarena.gg/',
+        );
+      },
+    );
+
+    test(
+      'resolveWebOriginForRequest prefers valid webServer origin and derives Serverpod Cloud origin safely',
+      () {
+        expect(
+          LanNetwork.resolveWebOriginForRequest(
+            configuredWebOrigin: 'https://airbrawl.serverpod.space/',
+            apiHost: 'airbrawl.api.serverpod.space',
+            isDevelopmentMode: false,
+          ),
+          'https://airbrawl.serverpod.space',
+        );
+        expect(
+          LanNetwork.resolveWebOriginForRequest(
+            configuredWebOrigin: 'https://app.examplepod.com',
+            apiHost: 'airbrawl.api.serverpod.space',
+            isDevelopmentMode: false,
+          ),
+          'https://airbrawl.serverpod.space',
+        );
+        expect(
+          LanNetwork.resolveWebOriginForRequest(
+            configuredWebOrigin: 'http://localhost:8082',
+            apiHost: 'api.customarena.gg',
+            isDevelopmentMode: false,
+          ),
+          isNull,
+        );
+        expect(
+          LanNetwork.resolveWebOriginForRequest(
+            configuredWebOrigin: 'http://192.168.1.42:8082',
+            apiHost: 'api.customarena.gg',
+            isDevelopmentMode: false,
+          ),
+          isNull,
+        );
+        expect(
+          LanNetwork.resolveWebOriginForRequest(
+            configuredWebOrigin: 'https://airbrawl.serverpod.space',
+            apiHost: 'airbrawl.api.serverpod.space',
+            isDevelopmentMode: true,
+          ),
+          isNull,
+        );
+      },
+    );
   });
 }

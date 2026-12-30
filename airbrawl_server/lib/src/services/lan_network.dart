@@ -137,6 +137,67 @@ class LanNetwork {
         lower == '0.0.0.0';
   }
 
+  /// Returns `true` for unconfigured template placeholder domains
+  /// (e.g. `api.examplepod.com`).
+  static bool isPlaceholderHost(String host) {
+    final lower = host.trim().toLowerCase();
+    return lower == 'examplepod.com' || lower.endsWith('.examplepod.com');
+  }
+
+  /// Derives `https://<project>.api.serverpod.space/` from a Serverpod Cloud
+  /// host such as `airbrawl.serverpod.space`. Returns `null` for other hosts.
+  static String? deriveServerpodCloudApiUrl(String? rawHost) {
+    final host = extractHostHeaderName(rawHost)?.toLowerCase();
+    if (host == null || host.isEmpty) return null;
+    const suffix = '.serverpod.space';
+    if (!host.endsWith(suffix)) return null;
+    if (host.endsWith('.api$suffix')) {
+      return 'https://$host/';
+    }
+    final prefix = host.substring(0, host.length - suffix.length);
+    if (prefix.isEmpty || prefix.contains('.')) return null;
+    return 'https://$prefix.api$suffix/';
+  }
+
+  /// Derives `https://<project>.serverpod.space` from a Serverpod Cloud API
+  /// host such as `airbrawl.api.serverpod.space`. Returns `null` otherwise.
+  static String? deriveServerpodCloudWebOrigin(String? rawApiHost) {
+    final host = extractHostHeaderName(rawApiHost)?.toLowerCase();
+    if (host == null || host.isEmpty) return null;
+    const apiSuffix = '.api.serverpod.space';
+    if (!host.endsWith(apiSuffix)) return null;
+    final prefix = host.substring(0, host.length - apiSuffix.length);
+    if (prefix.isEmpty || prefix.contains('.')) return null;
+    return 'https://$prefix.serverpod.space';
+  }
+
+  /// Resolves the public web origin for non-development `player.lanInfo()`.
+  ///
+  /// Prefers the configured Serverpod `webServer` origin when it is a valid
+  /// public non-localhost/non-placeholder host. Otherwise derives the Serverpod
+  /// Cloud web origin from `apiHost` when hosted on `*.api.serverpod.space`.
+  /// Returns `null` in development mode or when no valid public origin exists.
+  static String? resolveWebOriginForRequest({
+    required String? configuredWebOrigin,
+    required String? apiHost,
+    required bool isDevelopmentMode,
+  }) {
+    if (isDevelopmentMode) return null;
+    final clean = configuredWebOrigin?.trim();
+    if (clean != null && clean.isNotEmpty) {
+      final parsed = Uri.tryParse(clean);
+      if (parsed != null &&
+          (parsed.scheme == 'https' || parsed.scheme == 'http') &&
+          parsed.host.isNotEmpty &&
+          !isLocalhost(parsed.host) &&
+          !isPlaceholderHost(parsed.host) &&
+          !isPrivateLanIpv4(parsed.host)) {
+        return parsed.origin;
+      }
+    }
+    return deriveServerpodCloudWebOrigin(apiHost);
+  }
+
   /// Extracts the hostname portion of an HTTP `Host` header (stripping port).
   static String? extractHostHeaderName(String? rawHostHeader) {
     if (rawHostHeader == null) return null;
@@ -153,16 +214,43 @@ class LanNetwork {
     return trimmed;
   }
 
-  /// In development mode, if a browser loaded the app from a private LAN IPv4
-  /// host (e.g. `192.168.1.42:8082`) while `configuredApiUrl` points to
-  /// `localhost`, rewrite only the API host to match `requestHost` (keeping
-  /// scheme and port from config). Localhost and Cloud URLs remain untouched.
+  /// Resolves the API URL served by `AppConfigRoute`:
+  ///
+  /// - In development mode (`isDevelopmentMode == true`), if a browser loaded
+  ///   the app from a private LAN IPv4 host (e.g. `192.168.1.42:8082`) while
+  ///   `configuredApiUrl` points to `localhost`, rewrite only the API host to
+  ///   match `requestHost` (keeping scheme and port from config). Localhost
+  ///   laptop browsing stays untouched.
+  /// - In non-development mode (`isDevelopmentMode == false`), never rewrite to
+  ///   a private LAN IP. Keeps valid non-localhost/non-placeholder production
+  ///   URLs untouched, and prevents `localhost` or `examplepod.com` leaks by
+  ///   deriving `https://<project>.api.serverpod.space/` from `requestHost`
+  ///   when hosted on Serverpod Cloud.
   static String resolveApiUrlForRequest({
     required String configuredApiUrl,
     required String? requestHost,
     required bool isDevelopmentMode,
   }) {
-    if (!isDevelopmentMode || requestHost == null || requestHost.isEmpty) {
+    if (!isDevelopmentMode) {
+      final parsed = Uri.tryParse(configuredApiUrl.trim());
+      final isValidProdUrl =
+          parsed != null &&
+          parsed.hasScheme &&
+          parsed.host.isNotEmpty &&
+          !isLocalhost(parsed.host) &&
+          !isPlaceholderHost(parsed.host) &&
+          !isPrivateLanIpv4(parsed.host);
+      if (isValidProdUrl) {
+        return configuredApiUrl;
+      }
+      final derived = deriveServerpodCloudApiUrl(requestHost);
+      if (derived != null) {
+        return derived;
+      }
+      return '';
+    }
+
+    if (requestHost == null || requestHost.isEmpty) {
       return configuredApiUrl;
     }
     final cleanHost = extractHostHeaderName(requestHost);

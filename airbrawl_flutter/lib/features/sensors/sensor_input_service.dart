@@ -4,10 +4,9 @@ import 'package:airbrawl/core/config/sensor_config.dart';
 import 'package:airbrawl/core/platform/haptics_service.dart';
 import 'package:airbrawl/features/sensors/mic_level_processor.dart';
 import 'package:airbrawl/features/sensors/mic_level_service.dart';
+import 'package:airbrawl/features/sensors/motion_sensor_service.dart';
 import 'package:airbrawl/features/sensors/sensor_models.dart';
 import 'package:airbrawl/features/sensors/sensor_processor.dart';
-import 'package:flutter/foundation.dart';
-import 'package:sensors_plus/sensors_plus.dart';
 
 /// Status of the hardware motion sensor stream.
 enum MotionSensorStatus { idle, active, unavailable }
@@ -58,15 +57,18 @@ class SensorInputService {
     SensorProcessor? processor,
     MicLevelProcessor? micProcessor,
     MicLevelService? micService,
+    MotionSensorService? motionService,
     HapticsService? haptics,
   }) : _processor = processor ?? SensorProcessor(),
        _micProcessor = micProcessor ?? MicLevelProcessor(),
        _micService = micService ?? createMicLevelService(),
+       _motionService = motionService ?? createMotionSensorService(),
        _haptics = haptics ?? HapticsService();
 
   final SensorProcessor _processor;
   final MicLevelProcessor _micProcessor;
   final MicLevelService _micService;
+  final MotionSensorService _motionService;
   final HapticsService _haptics;
 
   final StreamController<PunchEvent> _punchController =
@@ -77,11 +79,15 @@ class SensorInputService {
       StreamController<double>.broadcast();
   final StreamController<SensorDebugSample> _debugController =
       StreamController<SensorDebugSample>.broadcast();
+  final StreamController<MotionStatusInfo> _motionStatusController =
+      StreamController<MotionStatusInfo>.broadcast();
 
-  StreamSubscription<UserAccelerometerEvent>? _accelSub;
+  StreamSubscription<MotionSample>? _motionSampleSub;
+  StreamSubscription<MotionStatusInfo>? _motionStatusSub;
   StreamSubscription<MicFrameFeatures>? _micSub;
 
   MotionSensorStatus _motionStatus = MotionSensorStatus.idle;
+  MotionStatusInfo _motionStatusInfo = MotionStatusInfo.idle;
   MicPermissionState _micStatus = MicPermissionState.unknown;
   Future<MicPermissionState>? _permissionRequestInFlight;
   bool _isLoudPlayback = false;
@@ -100,8 +106,13 @@ class SensorInputService {
   Stream<GuardChanged> get guardStream => _guardController.stream;
   Stream<double> get chargeStream => _chargeController.stream;
   Stream<SensorDebugSample> get debugStream => _debugController.stream;
+  Stream<MotionStatusInfo> get motionStatusStream =>
+      _motionStatusController.stream;
 
   MotionSensorStatus get motionStatus => _motionStatus;
+  MotionStatusInfo get motionStatusInfo => _motionStatusInfo;
+  String? get motionUnavailableMessage => _motionStatusInfo.message;
+  bool get hasReceivedMotionEvent => _motionService.hasReceivedEvent;
   MicPermissionState get micStatus => _micStatus;
   double get lastChargeLevel => _lastChargeLevel;
   double get chargePeak => _micProcessor.chargePeak;
@@ -163,64 +174,83 @@ class SensorInputService {
     );
   }
 
-  /// Starts listening to `userAccelerometer` at game rate.
-  /// Never throws if sensors are absent (e.g., desktop/web browsers).
-  void startMotion() {
-    if (_disposed || _accelSub != null) return;
-
-    if (kIsWeb) {
-      // Browsers often restrict or spoof DeviceMotion without HTTPS/gesture.
-      _motionStatus = MotionSensorStatus.unavailable;
-      return;
-    }
-
-    try {
-      _accelSub =
-          userAccelerometerEventStream(
-            samplingPeriod: SensorInterval.gameInterval,
-          ).listen(
-            (event) {
-              final ts = DateTime.now().millisecondsSinceEpoch;
-              if (_capturingNoise) {
-                _noiseSamples.add(Vec3(event.x, event.y, event.z).magnitude);
-              }
-
-              final result = _processor.processSample(
-                x: event.x,
-                y: event.y,
-                z: event.z,
-                timestampMs: ts,
-                micLevel: _lastChargeLevel,
-              );
-
-              if (!_debugController.isClosed) {
-                _debugController.add(result.debugSample);
-              }
-              if (result.punch != null && !_punchController.isClosed) {
-                _punchController.add(result.punch!);
-                unawaited(_haptics.punchSent(result.punch!.tier));
-              }
-              if (result.guardChanged != null && !_guardController.isClosed) {
-                _guardController.add(result.guardChanged!);
-              }
-            },
-            onError: (_) {
-              _motionStatus = MotionSensorStatus.unavailable;
-              stopMotion();
-            },
-            cancelOnError: false,
-          );
+  void _applyMotionStatusInfo(MotionStatusInfo info) {
+    if (_motionStatusInfo == info) return;
+    _motionStatusInfo = info;
+    if (info.isUsable) {
       _motionStatus = MotionSensorStatus.active;
-    } catch (_) {
+    } else if (info.isUnavailable) {
       _motionStatus = MotionSensorStatus.unavailable;
+    } else {
+      _motionStatus = MotionSensorStatus.idle;
+    }
+    if (!_motionStatusController.isClosed) {
+      _motionStatusController.add(info);
     }
   }
 
+  void _ensureMotionSubscriptions() {
+    _motionStatusSub ??= _motionService.statusStream.listen(
+      _applyMotionStatusInfo,
+    );
+    _motionSampleSub ??= _motionService.sampleStream.listen((event) {
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      if (_capturingNoise) {
+        _noiseSamples.add(Vec3(event.x, event.y, event.z).magnitude);
+      }
+
+      final result = _processor.processSample(
+        x: event.x,
+        y: event.y,
+        z: event.z,
+        timestampMs: ts,
+        micLevel: _lastChargeLevel,
+      );
+
+      if (!_debugController.isClosed) {
+        _debugController.add(result.debugSample);
+      }
+      if (result.punch != null && !_punchController.isClosed) {
+        _punchController.add(result.punch!);
+        unawaited(_haptics.punchSent(result.punch!.tier));
+      }
+      if (result.guardChanged != null && !_guardController.isClosed) {
+        _guardController.add(result.guardChanged!);
+      }
+    });
+  }
+
+  /// Starts listening to device motion asynchronously, checking secure context,
+  /// browser `DeviceMotionEvent` availability, and `requestPermission()` when
+  /// [fromUserGesture] is `true`.
+  Future<MotionStatusInfo> startMotionAsync({
+    bool fromUserGesture = false,
+  }) async {
+    if (_disposed) {
+      return const MotionStatusInfo(
+        state: MotionAvailabilityState.temporarilyUnavailable,
+      );
+    }
+    _ensureMotionSubscriptions();
+    final info = await _motionService.start(fromUserGesture: fromUserGesture);
+    _applyMotionStatusInfo(info);
+    return info;
+  }
+
+  /// Starts listening to device motion without prompting for browser permission.
+  /// Prefer [startMotionAsync] from user gestures so permission prompts succeed.
+  void startMotion() {
+    if (_disposed || _motionService.isListening) return;
+    unawaited(startMotionAsync(fromUserGesture: false));
+  }
+
   void stopMotion() {
-    unawaited(_accelSub?.cancel());
-    _accelSub = null;
-    if (_motionStatus == MotionSensorStatus.active) {
-      _motionStatus = MotionSensorStatus.idle;
+    _motionService.stop();
+    if (_motionStatus == MotionSensorStatus.active ||
+        _motionStatusInfo.state == MotionAvailabilityState.waitingForEvents ||
+        _motionStatusInfo.state ==
+            MotionAvailabilityState.temporarilyUnavailable) {
+      _applyMotionStatusInfo(MotionStatusInfo.idle);
     }
   }
 
@@ -407,11 +437,17 @@ class SensorInputService {
   Future<void> dispose() async {
     _disposed = true;
     stopMotion();
+    await _motionSampleSub?.cancel();
+    await _motionStatusSub?.cancel();
+    _motionSampleSub = null;
+    _motionStatusSub = null;
+    await _motionService.dispose();
     await stopMic();
     await _micService.dispose();
     await _punchController.close();
     await _guardController.close();
     await _chargeController.close();
     await _debugController.close();
+    await _motionStatusController.close();
   }
 }
