@@ -56,6 +56,7 @@ class FightEngine {
     double leftCrowdRoar = 0.0,
     double rightCrowdRoar = 0.0,
     double leftMicRoar = 0.0,
+    double rightMicRoar = 0.0,
   }) {
     state.lastTickEvents.clear();
     state.tick++;
@@ -187,6 +188,17 @@ class FightEngine {
       state.left.superMeter =
           (state.left.superMeter +
                   leftMicRoar.clamp(0.0, 1.0) *
+                      RoarBlastConfig.micMeterGainPerSecond *
+                      CombatConfig.fixedDtSeconds)
+              .clamp(0.0, CombatConfig.maxSuperMeter);
+    }
+    if (rightMicRoar > 0 &&
+        state.right.pose != FighterPose.charging &&
+        state.right.pose != FighterPose.blasting &&
+        state.right.pose != FighterPose.ko) {
+      state.right.superMeter =
+          (state.right.superMeter +
+                  rightMicRoar.clamp(0.0, 1.0) *
                       RoarBlastConfig.micMeterGainPerSecond *
                       CombatConfig.fixedDtSeconds)
               .clamp(0.0, CombatConfig.maxSuperMeter);

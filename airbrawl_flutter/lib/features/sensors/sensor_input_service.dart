@@ -7,6 +7,7 @@ import 'package:airbrawl/features/sensors/mic_level_service.dart';
 import 'package:airbrawl/features/sensors/motion_sensor_service.dart';
 import 'package:airbrawl/features/sensors/sensor_models.dart';
 import 'package:airbrawl/features/sensors/sensor_processor.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 /// Status of the hardware motion sensor stream.
 enum MotionSensorStatus { idle, active, unavailable }
@@ -90,6 +91,8 @@ class SensorInputService {
   MotionStatusInfo _motionStatusInfo = MotionStatusInfo.idle;
   MicPermissionState _micStatus = MicPermissionState.unknown;
   Future<MicPermissionState>? _permissionRequestInFlight;
+  int _micOpGen = 0;
+  int _micDiagFrames = 0;
   bool _isLoudPlayback = false;
   double _lastChargeLevel = 0.0;
   bool _manualGuardOn = false;
@@ -277,41 +280,109 @@ class SensorInputService {
 
   /// Starts streaming normalized mic loudness levels (0..1).
   Future<MicPermissionState> startMic({bool autoCalibrate = false}) async {
-    if (_disposed) return MicPermissionState.unavailable;
+    final opGen = ++_micOpGen;
+    if (_disposed) {
+      debugPrint(
+        '[AirBrawlMicDiag][svc] startMic(op=$opGen) aborted: disposed',
+      );
+      return MicPermissionState.unavailable;
+    }
+    debugPrint(
+      '[AirBrawlMicDiag][svc] startMic(op=$opGen) begin '
+      'isListening=${_micService.isListening} autoCalibrate=$autoCalibrate',
+    );
     if (!_micService.isListening) {
       final state = await _micService.start();
+      if (opGen != _micOpGen || _disposed) {
+        debugPrint(
+          '[AirBrawlMicDiag][svc] startMic(op=$opGen) superseded by '
+          'op=$_micOpGen after _micService.start() -> $state',
+        );
+        return _micStatus;
+      }
       _micStatus = state;
-      if (state != MicPermissionState.granted) return state;
+      debugPrint(
+        '[AirBrawlMicDiag][svc] startMic(op=$opGen) _micService.start() -> '
+        '$state err=${_micService.lastError}',
+      );
+      if (state != MicPermissionState.granted) {
+        return state;
+      }
     } else {
       _micStatus = MicPermissionState.granted;
     }
 
     if (autoCalibrate) {
       _micProcessor.beginAutoCalibration();
+      debugPrint('[AirBrawlMicDiag][svc] beginAutoCalibration()');
     }
 
-    _micSub ??= _micService.frameFeaturesStream.listen((features) {
-      if (_capturingMicAmbient || _capturingMicBlow) {
-        _micCalibrationSamples.add(features.rms);
-      }
-      final level = _micProcessor.processFrameFeatures(
-        rms: features.rms,
-        zcr: features.zcr,
-        crestFactor: features.crestFactor,
-        isLoudPlayback: _isLoudPlayback,
+    _micDiagFrames = 0;
+    if (_micSub == null) {
+      debugPrint(
+        '[AirBrawlMicDiag][svc] attaching frameFeaturesStream listener',
       );
-      _lastChargeLevel = level;
-      if (!_chargeController.isClosed) {
-        _chargeController.add(level);
-      }
-    });
+      _micSub = _micService.frameFeaturesStream.listen(
+        (features) {
+          if (_capturingMicAmbient || _capturingMicBlow) {
+            _micCalibrationSamples.add(features.rms);
+          }
+          final level = _micProcessor.processFrameFeatures(
+            rms: features.rms,
+            zcr: features.zcr,
+            crestFactor: features.crestFactor,
+            isLoudPlayback: _isLoudPlayback,
+          );
+          _lastChargeLevel = level;
+          _micDiagFrames++;
+          if (_micDiagFrames == 1 ||
+              _micDiagFrames == 5 ||
+              _micDiagFrames % 25 == 0 ||
+              _micProcessor.detectedKind != MicInputKind.none) {
+            debugPrint(
+              '[AirBrawlMicDiag][svc] frame #$_micDiagFrames '
+              'rms=${features.rms.toStringAsFixed(4)} '
+              'db=${_micProcessor.lastDbfs.toStringAsFixed(1)} '
+              'zcr=${features.zcr.toStringAsFixed(3)} '
+              'crest=${features.crestFactor.toStringAsFixed(2)} '
+              'voice=${_micProcessor.lastVoiceLevel.toStringAsFixed(2)} '
+              'blow=${_micProcessor.lastBlowLevel.toStringAsFixed(2)} '
+              'kind=${_micProcessor.detectedKind.name} '
+              'floor=${_micProcessor.noiseFloorDbfs.toStringAsFixed(1)} '
+              'thr=${_micProcessor.detectionThresholdDbfs.toStringAsFixed(1)} '
+              'cal=${_micProcessor.isAutoCalibrating} '
+              'loudPb=$_isLoudPlayback '
+              'outLvl=${level.toStringAsFixed(3)} '
+              'hasListeners=${_chargeController.hasListener}',
+            );
+          }
+          if (!_chargeController.isClosed) {
+            _chargeController.add(level);
+          }
+        },
+        onError: (Object err) {
+          debugPrint('[AirBrawlMicDiag][svc] frameFeaturesStream error: $err');
+        },
+        onDone: () {
+          debugPrint('[AirBrawlMicDiag][svc] frameFeaturesStream onDone');
+        },
+      );
+    }
     return _micStatus;
   }
 
   Future<void> stopMic() async {
-    await _micSub?.cancel();
+    final opGen = ++_micOpGen;
+    final sub = _micSub;
     _micSub = null;
     _lastChargeLevel = 0.0;
+    debugPrint(
+      '[AirBrawlMicDiag][svc] stopMic(op=$opGen) stopping '
+      'wasListening=${_micService.isListening} hadSub=${sub != null}',
+    );
+    if (sub != null) {
+      unawaited(sub.cancel());
+    }
     await _micService.stop();
   }
 

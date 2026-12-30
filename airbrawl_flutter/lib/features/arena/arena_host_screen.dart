@@ -69,9 +69,19 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
   String _p2Name = 'WAITING...';
   bool _p1Ready = false;
   bool _p2Ready = false;
+  static const int _micRoarStaleMs = 600;
+  static const int _fighterStateSyncIntervalMs = 120;
+
   int _crowdCount = 0;
   double _leftRoar = 0.0;
   double _rightRoar = 0.0;
+  double _leftMicRoar = 0.0;
+  double _rightMicRoar = 0.0;
+  int _leftMicRoarAtMs = 0;
+  int _rightMicRoarAtMs = 0;
+  int _lastStateSyncMs = 0;
+  int _diagMicChargeCount = 0;
+  int _diagStateSyncCount = 0;
   int _seq = 0;
 
   FightEngine? _engine;
@@ -342,11 +352,22 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
       });
       return;
     }
-    if (_phase != _HostPhase.fighting) return;
+    if (_phase != _HostPhase.fighting) {
+      if (msg.type == RoomMessageType.input &&
+          (msg.text == 'micCharge' ||
+              msg.text == 'superStart' ||
+              msg.text == 'superCharge' ||
+              msg.text == 'superRelease')) {
+        debugPrint(
+          '[AirBrawlMicDiag][host] IGNORED ${msg.text} role=${msg.senderRole.name} '
+          'phase=${_phase.name}',
+        );
+      }
+      return;
+    }
 
-    final target = msg.senderRole == ParticipantRole.player2
-        ? _p2Input
-        : _p1Input;
+    final isPlayer2 = msg.senderRole == ParticipantRole.player2;
+    final target = isPlayer2 ? _p2Input : _p1Input;
     if (msg.type == RoomMessageType.guard) {
       target.push(
         msg.text == 'on' ? FighterAction.guardOn() : FighterAction.guardOff(),
@@ -355,9 +376,56 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
     }
     if (msg.type == RoomMessageType.input) {
       if (msg.text == 'superStart') {
+        debugPrint(
+          '[AirBrawlMicDiag][host] RX superStart role=${msg.senderRole.name} '
+          'level=${msg.level?.toStringAsFixed(3)}',
+        );
+        if (isPlayer2) {
+          _rightMicRoar = 0.0;
+          _rightMicRoarAtMs = 0;
+        } else {
+          _leftMicRoar = 0.0;
+          _leftMicRoarAtMs = 0;
+        }
         target.push(FighterAction.superStart());
+      } else if (msg.text == 'superCharge') {
+        target.push(
+          FighterAction.superCharge((msg.level ?? 0.0).clamp(0.0, 1.0)),
+        );
       } else if (msg.text == 'superRelease') {
+        debugPrint(
+          '[AirBrawlMicDiag][host] RX superRelease role=${msg.senderRole.name} '
+          'level=${msg.level?.toStringAsFixed(3)}',
+        );
+        if (isPlayer2) {
+          _rightMicRoar = 0.0;
+          _rightMicRoarAtMs = 0;
+        } else {
+          _leftMicRoar = 0.0;
+          _leftMicRoarAtMs = 0;
+        }
         target.push(FighterAction.superRelease(msg.level ?? 0.75));
+      } else if (msg.text == 'micCharge') {
+        final level = (msg.level ?? 0.0).isFinite
+            ? (msg.level ?? 0.0).clamp(0.0, 1.0)
+            : 0.0;
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        _diagMicChargeCount++;
+        if (_diagMicChargeCount == 1 ||
+            _diagMicChargeCount % 10 == 0 ||
+            level > 0.0) {
+          debugPrint(
+            '[AirBrawlMicDiag][host] RX micCharge #$_diagMicChargeCount '
+            'role=${msg.senderRole.name} level=${level.toStringAsFixed(3)}',
+          );
+        }
+        if (isPlayer2) {
+          _rightMicRoar = level;
+          _rightMicRoarAtMs = nowMs;
+        } else {
+          _leftMicRoar = level;
+          _leftMicRoarAtMs = nowMs;
+        }
       } else if (msg.punchKind != null) {
         final kind = PunchKind.values.firstWhere(
           (k) => k.name == msg.punchKind,
@@ -398,6 +466,11 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
     _simulatingPlayers = simulated;
     _p1Input.clear();
     _p2Input.clear();
+    _leftMicRoar = 0.0;
+    _rightMicRoar = 0.0;
+    _leftMicRoarAtMs = 0;
+    _rightMicRoarAtMs = 0;
+    _lastStateSyncMs = 0;
 
     final leftSource = simulated
         ? BotInput(SparringBot(difficulty: BotDifficulty.medium, seed: 42))
@@ -433,14 +506,15 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
       );
     }
 
+    unawaited(_audio.stopResultTheme());
     unawaited(_audio.playSfx(SfxId.fightBellHorn, jitterPitch: false));
     unawaited(_audio.playMusic(SfxId.battleMusic));
     unawaited(_audio.startCrowdAmbience());
 
-    _ticker?.dispose();
+    _ticker?.stop();
     _lastElapsed = null;
     _accumulator = 0.0;
-    _ticker = createTicker(_onTick)..start();
+    (_ticker ??= createTicker(_onTick)).start();
 
     setState(() {
       _phase = _HostPhase.fighting;
@@ -459,7 +533,19 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
     _accumulator += rawDt.clamp(0.0, 0.05);
 
     while (_accumulator >= CombatConfig.fixedDtSeconds) {
-      engine.step(leftCrowdRoar: _leftRoar, rightCrowdRoar: _rightRoar);
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (_leftMicRoar > 0.0 && nowMs - _leftMicRoarAtMs > _micRoarStaleMs) {
+        _leftMicRoar = 0.0;
+      }
+      if (_rightMicRoar > 0.0 && nowMs - _rightMicRoarAtMs > _micRoarStaleMs) {
+        _rightMicRoar = 0.0;
+      }
+      engine.step(
+        leftCrowdRoar: _leftRoar,
+        rightCrowdRoar: _rightRoar,
+        leftMicRoar: _leftMicRoar,
+        rightMicRoar: _rightMicRoar,
+      );
       if (_audio.isChargeLoopActive &&
           engine.state.left.pose != FighterPose.charging &&
           engine.state.right.pose != FighterPose.charging) {
@@ -476,6 +562,9 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
       _prevLeftPose = engine.state.left.pose;
       _prevRightPose = engine.state.right.pose;
       _handleFightEvents(engine);
+      if (nowMs - _lastStateSyncMs >= _fighterStateSyncIntervalMs) {
+        _broadcastFighterStates(engine, nowMs: nowMs);
+      }
       _particles.update(CombatConfig.fixedDtSeconds);
       _accumulator -= CombatConfig.fixedDtSeconds;
 
@@ -485,6 +574,45 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
       }
     }
     _repaintTick.value++;
+  }
+
+  void _broadcastFighterStates(FightEngine engine, {int? nowMs}) {
+    final code = _roomCode;
+    if (code == null || _outbound == null || _outbound!.isClosed) return;
+    _lastStateSyncMs = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    _diagStateSyncCount++;
+    if (_diagStateSyncCount == 1 || _diagStateSyncCount % 10 == 0) {
+      debugPrint(
+        '[AirBrawlMicDiag][host] TX fighterState #$_diagStateSyncCount '
+        'L=${engine.state.left.superMeter.toStringAsFixed(1)}% '
+        'R=${engine.state.right.superMeter.toStringAsFixed(1)}% '
+        'micL=${_leftMicRoar.toStringAsFixed(2)} micR=${_rightMicRoar.toStringAsFixed(2)}',
+      );
+    }
+    for (final fighter in <FighterState>[
+      engine.state.left,
+      engine.state.right,
+    ]) {
+      final side = fighter.side == FighterSide.right ? 'right' : 'left';
+      final poseTag = fighter.pose == FighterPose.charging
+          ? 'charging'
+          : (fighter.pose == FighterPose.blasting ? 'blasting' : 'normal');
+      _sendHostEvent(
+        RoomMessage(
+          type: RoomMessageType.matchEvent,
+          roomCode: code,
+          senderRole: ParticipantRole.host,
+          seq: ++_seq,
+          side: side,
+          damage: fighter.health.clamp(0.0, 100.0),
+          level: (fighter.superMeter / CombatConfig.maxSuperMeter).clamp(
+            0.0,
+            1.0,
+          ),
+          text: 'fighterState:$poseTag',
+        ),
+      );
+    }
   }
 
   void _handleFightEvents(FightEngine engine) {
@@ -545,26 +673,50 @@ class _ArenaHostScreenState extends ConsumerState<ArenaHostScreen>
               level: engine.state.fighter(e.side.opposite).superMeter / 100.0,
             ),
           );
+          _broadcastFighterStates(engine);
         }
       } else if (e.type == FightEventType.blocked) {
         unawaited(_audio.playSfx(SfxId.guardBlock, pan: isLeft ? 0.35 : -0.35));
+        _broadcastFighterStates(engine);
       } else if (e.type == FightEventType.superStart) {
         unawaited(_audio.startRoarChargeLoop());
+        _broadcastFighterStates(engine);
       } else if (e.type == FightEventType.superRelease) {
         unawaited(_audio.stopRoarChargeLoop(keepDucked: true));
         unawaited(_audio.playSfx(SfxId.roarRelease, jitterPitch: false));
+        _broadcastFighterStates(engine);
       } else if (e.type == FightEventType.roundEnd) {
         unawaited(_audio.stopRoarChargeLoop(keepDucked: true));
         unawaited(_audio.playSfx(SfxId.koBoom, jitterPitch: false));
+        _broadcastFighterStates(engine);
       }
     }
   }
 
   void _finishMatch(FightEngine engine) {
+    if (_phase == _HostPhase.results) return;
     _ticker?.stop();
     unawaited(_audio.stopAllFightLoops());
     final summary = engine.buildSummary();
-    unawaited(_audio.playResultTheme(won: summary.leftWon));
+    final winnerSide = summary.winnerSide == FighterSide.right
+        ? 'right'
+        : 'left';
+    if (_roomCode != null) {
+      _sendHostEvent(
+        RoomMessage(
+          type: RoomMessageType.matchEvent,
+          roomCode: _roomCode!,
+          senderRole: ParticipantRole.host,
+          seq: ++_seq,
+          side: winnerSide,
+          text: 'matchEnd:$winnerSide',
+        ),
+      );
+    }
+    final resultTheme = AudioService.resultThemeForMatch(
+      winnerSide: summary.winnerSide,
+    );
+    unawaited(_audio.playResultTheme(won: resultTheme == SfxId.victoryTheme));
 
     setState(() {
       _lastSummary = summary;

@@ -22,6 +22,7 @@ class MobileMicLevelService implements MicLevelService {
   StreamSubscription<Uint8List>? _audioSub;
   bool _isListening = false;
   int _sampleCount = 0;
+  int _sessionGen = 0;
   String? _lastError;
 
   @override
@@ -41,9 +42,8 @@ class MobileMicLevelService implements MicLevelService {
   String? get lastError => _lastError;
 
   void _log(String msg) {
-    if (kDebugMode) {
-      debugPrint('[AirBrawlMic] $msg');
-    }
+    // Temporary release-visible diagnostic logging for Android adb logcat.
+    debugPrint('[AirBrawlMicDiag][android] $msg');
   }
 
   @override
@@ -99,21 +99,39 @@ class MobileMicLevelService implements MicLevelService {
 
   @override
   Future<MicPermissionState> start() async {
-    if (_isListening && _audioSub != null) return MicPermissionState.granted;
+    if (_isListening && _audioSub != null) {
+      _log('start skipped: already listening (samples=$_sampleCount)');
+      return MicPermissionState.granted;
+    }
 
+    final gen = ++_sessionGen;
+    _log('start(gen=$gen) checking permission...');
     final perm = await checkPermission();
+    if (gen != _sessionGen) {
+      _log('start(gen=$gen) superseded after checkPermission');
+      return MicPermissionState.denied;
+    }
     if (perm != MicPermissionState.granted) {
       _lastError = 'Cannot start mic: permission is $perm';
+      _log(_lastError!);
       return perm;
     }
 
     // Ensure no stale native recorder stream lingers from an earlier match.
-    await stop();
+    await _stopInternal(expectGen: gen);
+    if (gen != _sessionGen) {
+      _log('start(gen=$gen) superseded during stale cleanup');
+      return MicPermissionState.denied;
+    }
     _sampleCount = 0;
     _lastError = null;
 
     try {
       final hasMic = await _recorder.hasPermission(request: false);
+      if (gen != _sessionGen) {
+        _log('start(gen=$gen) superseded after hasPermission');
+        return MicPermissionState.denied;
+      }
       if (!hasMic) {
         _lastError = 'Recorder reported hasPermission=false';
         _log(_lastError!);
@@ -123,22 +141,40 @@ class MobileMicLevelService implements MicLevelService {
       Stream<Uint8List> stream;
       try {
         stream = await _recorder.startStream(_buildConfig(echoCancel: true));
-        _log('started PCM16 stream (echoCancel=true, interruption=none)');
+        _log(
+          'started(gen=$gen) PCM16 stream (echoCancel=true, interruption=none)',
+        );
       } catch (firstErr) {
-        _log('echoCancel=true failed ($firstErr); retrying echoCancel=false');
+        _log(
+          'echoCancel=true failed(gen=$gen) ($firstErr); retrying echoCancel=false',
+        );
         stream = await _recorder.startStream(_buildConfig(echoCancel: false));
-        _log('started PCM16 stream (echoCancel=false, interruption=none)');
+        _log(
+          'started(gen=$gen) PCM16 stream (echoCancel=false, interruption=none)',
+        );
+      }
+      if (gen != _sessionGen) {
+        _log('start(gen=$gen) superseded after startStream; stopping recorder');
+        try {
+          if (await _recorder.isRecording()) await _recorder.stop();
+        } catch (_) {}
+        return MicPermissionState.denied;
       }
 
       _isListening = true;
       _audioSub = stream.listen(
         (chunk) {
+          if (gen != _sessionGen) return;
           _sampleCount++;
           final features = computePcm16Features(chunk);
-          if (_sampleCount == 1 || _sampleCount % 75 == 0) {
+          if (_sampleCount == 1 ||
+              _sampleCount == 5 ||
+              _sampleCount == 25 ||
+              _sampleCount % 50 == 0) {
             _log(
-              'chunk #$_sampleCount bytes=${chunk.length} '
+              'chunk #$_sampleCount(gen=$gen) bytes=${chunk.length} '
               'rms=${features.rms.toStringAsFixed(4)} '
+              'peak=${features.peak.toStringAsFixed(4)} '
               'zcr=${features.zcr.toStringAsFixed(3)} '
               'crest=${features.crestFactor.toStringAsFixed(2)}',
             );
@@ -152,37 +188,52 @@ class MobileMicLevelService implements MicLevelService {
           // Chunk goes out of scope immediately — no audio is retained.
         },
         onError: (Object error) {
+          if (gen != _sessionGen) return;
           _lastError = 'Mic stream error: $error';
-          _log(_lastError!);
+          _log('onError(gen=$gen) $_lastError');
           unawaited(stop());
         },
         onDone: () {
-          _log('Mic stream closed (onDone after $_sampleCount chunks)');
+          if (gen != _sessionGen) return;
+          _log(
+            'Mic stream closed (onDone gen=$gen after $_sampleCount chunks)',
+          );
           _isListening = false;
           _audioSub = null;
         },
       );
       return MicPermissionState.granted;
     } catch (e) {
-      _isListening = false;
+      if (gen == _sessionGen) {
+        _isListening = false;
+      }
       _lastError = 'Mic start failed: $e';
-      _log(_lastError!);
+      _log('start(gen=$gen) FAILED: $_lastError');
       return MicPermissionState.unavailable;
+    }
+  }
+
+  Future<void> _stopInternal({int? expectGen}) async {
+    final prevSub = _audioSub;
+    _audioSub = null;
+    _isListening = false;
+    await prevSub?.cancel();
+    if (expectGen != null && expectGen != _sessionGen) return;
+    try {
+      if (await _recorder.isRecording()) {
+        await _recorder.stop();
+        _log('recorder.stop() done');
+      }
+    } catch (e) {
+      _log('stop cleanup warning: $e');
     }
   }
 
   @override
   Future<void> stop() async {
-    _isListening = false;
-    await _audioSub?.cancel();
-    _audioSub = null;
-    try {
-      if (await _recorder.isRecording()) {
-        await _recorder.stop();
-      }
-    } catch (e) {
-      _log('stop cleanup warning: $e');
-    }
+    final gen = ++_sessionGen;
+    _log('stop(gen=$gen) wasListening=$_isListening samples=$_sampleCount');
+    await _stopInternal(expectGen: gen);
   }
 
   @override

@@ -139,6 +139,76 @@ void main() {
         ),
         isFalse,
       );
+      // Host may broadcast fighterState matchEvent sync to controllers
+      expect(
+        RoomHub.isMessageAllowed(
+          senderRole: ParticipantRole.host,
+          message: RoomMessage(
+            type: RoomMessageType.matchEvent,
+            roomCode: 'ABCD',
+            senderRole: ParticipantRole.host,
+            seq: 8,
+            side: 'left',
+            level: 1.0,
+            damage: 100.0,
+            text: 'fighterState:normal',
+          ),
+        ),
+        isTrue,
+      );
+      // Both P1 and P2 may send ROAR BLAST input events for their own side only
+      for (final text in <String>[
+        'micCharge',
+        'superStart',
+        'superCharge',
+        'superRelease',
+      ]) {
+        expect(
+          RoomHub.isMessageAllowed(
+            senderRole: ParticipantRole.player1,
+            message: RoomMessage(
+              type: RoomMessageType.input,
+              roomCode: 'ABCD',
+              senderRole: ParticipantRole.player1,
+              seq: 9,
+              side: 'left',
+              text: text,
+              level: 0.8,
+            ),
+          ),
+          isTrue,
+        );
+        expect(
+          RoomHub.isMessageAllowed(
+            senderRole: ParticipantRole.player2,
+            message: RoomMessage(
+              type: RoomMessageType.input,
+              roomCode: 'ABCD',
+              senderRole: ParticipantRole.player2,
+              seq: 10,
+              side: 'right',
+              text: text,
+              level: 0.8,
+            ),
+          ),
+          isTrue,
+        );
+        expect(
+          RoomHub.isMessageAllowed(
+            senderRole: ParticipantRole.player2,
+            message: RoomMessage(
+              type: RoomMessageType.input,
+              roomCode: 'ABCD',
+              senderRole: ParticipantRole.player2,
+              seq: 11,
+              side: 'left',
+              text: text,
+              level: 0.8,
+            ),
+          ),
+          isFalse,
+        );
+      }
     });
 
     test('generates 4-char codes without confusing characters', () {

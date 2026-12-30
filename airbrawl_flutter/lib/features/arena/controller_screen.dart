@@ -1,14 +1,21 @@
 import 'dart:async';
 
 import 'package:airbrawl/core/api/lan_url_helper.dart';
+import 'package:airbrawl/core/config/combat_config.dart';
 import 'package:airbrawl/core/config/roar_blast_config.dart';
 import 'package:airbrawl/core/config/sensor_config.dart';
 import 'package:airbrawl/core/platform/haptics_service.dart';
+import 'package:airbrawl/features/audio/audio_service.dart';
+import 'package:airbrawl/features/audio/sfx_synth.dart';
+import 'package:airbrawl/features/engine/core/engine_models.dart'
+    show FighterSide;
 import 'package:airbrawl/features/sensors/mic_level_interface.dart';
+import 'package:airbrawl/features/sensors/mic_level_processor.dart';
 import 'package:airbrawl/features/sensors/motion_sensor_service.dart';
 import 'package:airbrawl/features/sensors/permission_rationale_dialog.dart';
 import 'package:airbrawl/features/sensors/sensor_input_service.dart';
 import 'package:airbrawl/features/sensors/sensor_models.dart';
+import 'package:airbrawl/providers/audio_providers.dart';
 import 'package:airbrawl/providers/backend_providers.dart';
 import 'package:airbrawl/providers/sensor_providers.dart';
 import 'package:airbrawl_client/airbrawl_client.dart';
@@ -35,8 +42,10 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
   final TextEditingController _codeCtrl = TextEditingController();
   final TextEditingController _nameCtrl = TextEditingController();
 
+  late final AudioService _audio;
   late final SensorInputService _sensors;
   late final HapticsService _haptics;
+  bool _matchResultPlayed = false;
 
   ParticipantRole _role = ParticipantRole.player1;
   bool _joined = false;
@@ -64,6 +73,21 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
   MicPermissionState _micPermission = MicPermissionState.unknown;
   bool _micRequestInFlight = false;
   bool _micSkippedByUser = false;
+  String? _micErrorText;
+  String? _micLiveStatus;
+  final RoarMicTrigger _roarMicTrigger = RoarMicTrigger();
+  bool _isChargingSuper = false;
+  int? _superMeterFullSinceMs;
+  int _lastMicChargeSentMs = 0;
+  int _lastSuperChargeSentMs = 0;
+  int _superStartSentAtMs = 0;
+  double _lastMicChargeSentLevel = 0.0;
+  int _diagHandleCalls = 0;
+  int _diagHandleDropped = 0;
+  int _diagFighterStateCount = 0;
+  String _diagLastPoseTag = '';
+  double _diagLastSuperSynced = -1.0;
+  Timer? _calibSafetyTimer;
 
   StreamController<RoomMessage>? _outbound;
   StreamSubscription<RoomMessage>? _inboundSub;
@@ -80,6 +104,7 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
   @override
   void initState() {
     super.initState();
+    _audio = ref.read(audioServiceProvider);
     _sensors = ref.read(sensorInputServiceProvider);
     _haptics = _sensors.haptics;
     if (widget.initialCode != null) {
@@ -304,9 +329,86 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
       return;
     }
     if (msg.type == RoomMessageType.matchEvent && msg.text == 'reset') {
+      debugPrint('[AirBrawlMicDiag][ctrl] matchEvent reset side=$_mySide');
+      _matchResultPlayed = false;
+      unawaited(_audio.stopResultTheme());
+      _roarMicTrigger.reset();
+      _superMeterFullSinceMs = null;
+      _diagLastPoseTag = '';
+      _diagLastSuperSynced = 0.0;
       setState(() {
         _myHealth = 100.0;
         _mySuper = 0.0;
+        _isChargingSuper = false;
+      });
+      return;
+    }
+    if (msg.type == RoomMessageType.matchEvent &&
+        msg.text != null &&
+        msg.text!.startsWith('matchEnd:')) {
+      if (_matchResultPlayed) return;
+      final suffix = msg.text!.substring('matchEnd:'.length).trim();
+      final winnerRaw = (msg.side == 'left' || msg.side == 'right')
+          ? msg.side!
+          : suffix;
+      if (winnerRaw != 'left' && winnerRaw != 'right') return;
+      _matchResultPlayed = true;
+      final winnerSide = winnerRaw == 'right'
+          ? FighterSide.right
+          : FighterSide.left;
+      final viewerSide = _mySide == 'right'
+          ? FighterSide.right
+          : FighterSide.left;
+      final resultTheme = AudioService.resultThemeForMatch(
+        winnerSide: winnerSide,
+        viewerSide: viewerSide,
+      );
+      unawaited(_audio.playResultTheme(won: resultTheme == SfxId.victoryTheme));
+      return;
+    }
+    if (msg.type == RoomMessageType.matchEvent &&
+        msg.side == _mySide &&
+        msg.text != null &&
+        msg.text!.startsWith('fighterState:')) {
+      final poseTag = msg.text!.substring('fighterState:'.length);
+      final isChargingNow = poseTag == 'charging';
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      // Ignore stale in-flight non-charging state briefly after sending superStart
+      // so a slower mobile link never cancels the local charging window.
+      if (_isChargingSuper &&
+          !isChargingNow &&
+          poseTag != 'blasting' &&
+          (nowMs - _superStartSentAtMs) < 350) {
+        return;
+      }
+      final nextSuper = msg.level != null
+          ? (msg.level! * 100.0).clamp(0.0, CombatConfig.maxSuperMeter)
+          : _mySuper;
+      final nextHealth = msg.damage != null
+          ? msg.damage!.clamp(0.0, 100.0)
+          : _myHealth;
+      _diagFighterStateCount++;
+      if (_diagFighterStateCount == 1 ||
+          poseTag != _diagLastPoseTag ||
+          (nextSuper - _diagLastSuperSynced).abs() >= 5.0) {
+        _diagLastPoseTag = poseTag;
+        _diagLastSuperSynced = nextSuper;
+        debugPrint(
+          '[AirBrawlMicDiag][ctrl] fighterState #$_diagFighterStateCount '
+          'side=$_mySide pose=$poseTag hp=${nextHealth.toStringAsFixed(1)} '
+          'super=${nextSuper.toStringAsFixed(1)}%',
+        );
+      }
+      if (nextSuper >= CombatConfig.maxSuperMeter) {
+        _superMeterFullSinceMs ??= nowMs;
+      } else if (!isChargingNow) {
+        _superMeterFullSinceMs = null;
+        _roarMicTrigger.reset();
+      }
+      setState(() {
+        _myHealth = nextHealth;
+        _mySuper = nextSuper;
+        _isChargingSuper = isChargingNow;
       });
     }
   }
@@ -396,11 +498,236 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
     _guardSub = _sensors.guardStream.listen((guard) {
       _sendGuard(guard.on);
     });
-    _micSub = _sensors.chargeStream.listen((lvl) {
-      final rawRms = _sensors.micDiagnostics.rawRms;
-      if (_mySuper >= 100 &&
-          lvl >= SensorConfig.micRoarTriggerLevel &&
-          rawRms >= _sensors.micMinTriggerRms) {
+    _micSub = _sensors.chargeStream.listen(_handleMicChargeLevel);
+    debugPrint(
+      '[AirBrawlMicDiag][ctrl] _enableMotion(seq=$requestSeq, fromUserTap=$fromUserTap) '
+      'kIsWeb=$kIsWeb motionState=${status.state.name} micSubAttached=true',
+    );
+    if (!kIsWeb) {
+      unawaited(
+        _sensors.checkMicPermission().then((perm) async {
+          if (!mounted || requestSeq != _motionRequestSeq) return;
+          debugPrint(
+            '[AirBrawlMicDiag][ctrl] auto checkMicPermission(seq=$requestSeq) -> '
+            '$perm useMotion=$_useMotion',
+          );
+          setState(() => _micPermission = perm);
+          if (perm == MicPermissionState.granted && _useMotion) {
+            final started = await _sensors.startMic(autoCalibrate: true);
+            if (!mounted || requestSeq != _motionRequestSeq) return;
+            debugPrint(
+              '[AirBrawlMicDiag][ctrl] auto startMic(seq=$requestSeq) -> '
+              '$started isListening=${_sensors.isMicListening} err=${_sensors.lastMicError}',
+            );
+            setState(() {
+              _micPermission = started;
+              _micErrorText = started == MicPermissionState.granted
+                  ? null
+                  : (_sensors.lastMicError ?? 'Mic unavailable ($started)');
+              _micLiveStatus = started == MicPermissionState.granted
+                  ? 'CALIBRATING MIC...'
+                  : null;
+            });
+            if (started == MicPermissionState.granted) {
+              _startCalibrationSafetyTimer();
+            }
+          }
+        }),
+      );
+    }
+  }
+
+  void _startCalibrationSafetyTimer() {
+    _calibSafetyTimer?.cancel();
+    _calibSafetyTimer = Timer(
+      const Duration(milliseconds: SensorConfig.micCalibrationMaxMs),
+      () {
+        if (!mounted) return;
+        debugPrint(
+          '[AirBrawlMicDiag][ctrl] calibrationSafetyTimer fired '
+          'samples=${_sensors.micDiagnostics.sampleCount}',
+        );
+        _sensors.finishMicCalibrationNow();
+        if (mounted && _micPermission == MicPermissionState.granted) {
+          setState(() => _micLiveStatus = 'MIC READY');
+        }
+      },
+    );
+  }
+
+  void _handleMicChargeLevel(double lvl) {
+    if (!mounted || !_joined || !_useMotion) {
+      _diagHandleDropped++;
+      if (_diagHandleDropped == 1 || _diagHandleDropped % 25 == 0) {
+        debugPrint(
+          '[AirBrawlMicDiag][ctrl] handleMic DROPPED #$_diagHandleDropped '
+          'mounted=$mounted joined=$_joined useMotion=$_useMotion lvl=$lvl',
+        );
+      }
+      return;
+    }
+    _diagHandleCalls++;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final diag = _sensors.micDiagnostics;
+    final clampedLevel = lvl.isFinite ? lvl.clamp(0.0, 1.0) : 0.0;
+
+    if (!diag.isCalibrating) {
+      _calibSafetyTimer?.cancel();
+    }
+
+    final nextStatus = diag.isCalibrating
+        ? 'CALIBRATING MIC...'
+        : (_isChargingSuper
+              ? 'ROAR ${(clampedLevel * 100).round()}%'
+              : (diag.detectedKind == MicInputKind.blow
+                    ? 'BLOW +ROAR (${(clampedLevel * 100).round()}%)'
+                    : (diag.detectedKind == MicInputKind.voice
+                          ? 'VOICE +ROAR (${(clampedLevel * 100).round()}%)'
+                          : 'MIC READY (samples: ${diag.sampleCount})')));
+    if (nextStatus != _micLiveStatus) {
+      setState(() => _micLiveStatus = nextStatus);
+    }
+
+    final meterFull = _mySuper >= CombatConfig.maxSuperMeter;
+    if (meterFull) {
+      _superMeterFullSinceMs ??= nowMs;
+    } else if (!_isChargingSuper) {
+      _superMeterFullSinceMs = null;
+    }
+
+    if (_diagHandleCalls == 1 ||
+        _diagHandleCalls == 5 ||
+        _diagHandleCalls % 25 == 0 ||
+        diag.detectedKind != MicInputKind.none ||
+        meterFull ||
+        _isChargingSuper) {
+      debugPrint(
+        '[AirBrawlMicDiag][ctrl] handle #$_diagHandleCalls side=$_mySide '
+        'samples=${diag.sampleCount} kind=${diag.detectedKind.name} '
+        'rms=${diag.rawRms.toStringAsFixed(4)} db=${diag.dbfs.toStringAsFixed(1)} '
+        'lvl=${clampedLevel.toStringAsFixed(3)} cal=${diag.isCalibrating} '
+        'super=${_mySuper.toStringAsFixed(1)}% meterFull=$meterFull '
+        'charging=$_isChargingSuper',
+      );
+    }
+
+    // 1. Progressive microphone charging into the authoritative host meter
+    // (mirrors SoloFightScreen's leftMicRoar path, throttled to ~10 Hz).
+    final shouldCharge =
+        !diag.isCalibrating &&
+        !meterFull &&
+        !_isChargingSuper &&
+        diag.detectedKind != MicInputKind.none;
+    final micCharge = shouldCharge ? clampedLevel : 0.0;
+    final droppedToZero = micCharge == 0.0 && _lastMicChargeSentLevel > 0.0;
+    if (droppedToZero ||
+        (micCharge > 0.0 &&
+            nowMs - _lastMicChargeSentMs >=
+                RoarBlastConfig.roarSendIntervalMs)) {
+      _lastMicChargeSentMs = nowMs;
+      _lastMicChargeSentLevel = micCharge;
+      debugPrint(
+        '[AirBrawlMicDiag][ctrl] TX micCharge side=$_mySide '
+        'level=${micCharge.toStringAsFixed(3)} outClosed=${_outbound?.isClosed}',
+      );
+      _send(
+        RoomMessage(
+          type: RoomMessageType.input,
+          roomCode: _roomCode,
+          senderRole: _role,
+          seq: ++_seq,
+          side: _mySide,
+          text: 'micCharge',
+          level: micCharge,
+        ),
+      );
+    }
+
+    // 2. Debounced dual-gate ROAR BLAST start / charge / release state machine
+    // (mirrors SoloFightScreen's RoarMicTrigger flow).
+    final meterFullForMs = _superMeterFullSinceMs == null
+        ? 0
+        : (nowMs - _superMeterFullSinceMs!);
+    final canAutoArm =
+        !diag.isCalibrating &&
+        meterFullForMs >= SensorConfig.micSuperReadyArmDelayMs;
+
+    final event = _roarMicTrigger.update(
+      level: clampedLevel,
+      rawRms: diag.rawRms,
+      minTriggerRms: _sensors.micMinTriggerRms,
+      isSuperReady: meterFull,
+      isCharging: _isChargingSuper,
+      timestampMs: nowMs,
+      canAutoArm: canAutoArm,
+    );
+
+    if (event == RoarMicEvent.start && meterFull) {
+      debugPrint(
+        '[AirBrawlMicDiag][ctrl] TX superStart+superCharge side=$_mySide '
+        'level=${clampedLevel.toStringAsFixed(3)} rms=${diag.rawRms.toStringAsFixed(4)}',
+      );
+      _superMeterFullSinceMs = null;
+      _lastMicChargeSentLevel = 0.0;
+      _lastSuperChargeSentMs = nowMs;
+      _superStartSentAtMs = nowMs;
+      _sensors.startChargeWindow();
+      setState(() {
+        _isChargingSuper = true;
+        _mySuper = 0.0;
+      });
+      _send(
+        RoomMessage(
+          type: RoomMessageType.input,
+          roomCode: _roomCode,
+          senderRole: _role,
+          seq: ++_seq,
+          side: _mySide,
+          text: 'superStart',
+          level: clampedLevel,
+        ),
+      );
+      _send(
+        RoomMessage(
+          type: RoomMessageType.input,
+          roomCode: _roomCode,
+          senderRole: _role,
+          seq: ++_seq,
+          side: _mySide,
+          text: 'superCharge',
+          level: clampedLevel,
+        ),
+      );
+      return;
+    }
+
+    if (_isChargingSuper) {
+      if (nowMs - _lastSuperChargeSentMs >=
+          RoarBlastConfig.roarSendIntervalMs) {
+        _lastSuperChargeSentMs = nowMs;
+        _send(
+          RoomMessage(
+            type: RoomMessageType.input,
+            roomCode: _roomCode,
+            senderRole: _role,
+            seq: ++_seq,
+            side: _mySide,
+            text: 'superCharge',
+            level: clampedLevel,
+          ),
+        );
+      }
+      if (clampedLevel > 0.15) {
+        unawaited(_haptics.chargeRising(clampedLevel));
+      }
+      if (event == RoarMicEvent.release) {
+        final computed = _sensors.endChargeWindow();
+        final power = computed > 0.0 ? computed : clampedLevel;
+        debugPrint(
+          '[AirBrawlMicDiag][ctrl] TX superRelease side=$_mySide '
+          'power=${power.toStringAsFixed(3)}',
+        );
+        setState(() => _isChargingSuper = false);
         _send(
           RoomMessage(
             type: RoomMessageType.input,
@@ -409,44 +736,61 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
             seq: ++_seq,
             side: _mySide,
             text: 'superRelease',
-            level: lvl,
+            level: power.clamp(0.0, 1.0),
           ),
         );
       }
-    });
-    if (!kIsWeb) {
-      unawaited(
-        _sensors.checkMicPermission().then((perm) async {
-          if (!mounted) return;
-          setState(() => _micPermission = perm);
-          if (perm == MicPermissionState.granted && _useMotion) {
-            await _sensors.startMic(autoCalibrate: true);
-          }
-        }),
-      );
+    } else if (!meterFull) {
+      _roarMicTrigger.reset();
     }
   }
 
-  Future<void> _requestAndroidMicWithRationale() async {
-    if (kIsWeb || _micRequestInFlight) return;
+  Future<void> _requestMicWithRationale() async {
+    if (_micRequestInFlight) return;
     _micRequestInFlight = true;
+    debugPrint(
+      '[AirBrawlMicDiag][ctrl] _requestMicWithRationale tapped kIsWeb=$kIsWeb '
+      'useMotion=$_useMotion micPerm=$_micPermission',
+    );
     try {
       final agreed = await showMicPermissionRationaleDialog(context);
+      debugPrint('[AirBrawlMicDiag][ctrl] rationale dialog agreed=$agreed');
       if (!mounted) return;
       if (!agreed) {
         setState(() => _micSkippedByUser = true);
         return;
       }
       final requested = await _sensors.requestMicPermission();
+      debugPrint(
+        '[AirBrawlMicDiag][ctrl] requestMicPermission -> $requested '
+        'err=${_sensors.lastMicError}',
+      );
       if (!mounted) return;
       setState(() {
         _micPermission = requested;
         _micSkippedByUser = false;
+        _micErrorText = requested == MicPermissionState.granted
+            ? null
+            : (_sensors.lastMicError ?? 'Mic permission: $requested');
       });
       if (requested == MicPermissionState.granted && _useMotion) {
         final started = await _sensors.startMic(autoCalibrate: true);
-        if (mounted) {
-          setState(() => _micPermission = started);
+        debugPrint(
+          '[AirBrawlMicDiag][ctrl] manual startMic -> $started '
+          'isListening=${_sensors.isMicListening} err=${_sensors.lastMicError}',
+        );
+        if (!mounted) return;
+        setState(() {
+          _micPermission = started;
+          _micErrorText = started == MicPermissionState.granted
+              ? null
+              : (_sensors.lastMicError ?? 'Mic unavailable ($started)');
+          _micLiveStatus = started == MicPermissionState.granted
+              ? 'CALIBRATING MIC...'
+              : null;
+        });
+        if (started == MicPermissionState.granted) {
+          _startCalibrationSafetyTimer();
         }
       }
     } finally {
@@ -462,6 +806,14 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
   }
 
   void _disableMotion() {
+    if (_micSub != null || _sensors.isMicListening) {
+      debugPrint(
+        '[AirBrawlMicDiag][ctrl] _disableMotion hadMicSub=${_micSub != null} '
+        'isMicListening=${_sensors.isMicListening}',
+      );
+    }
+    _calibSafetyTimer?.cancel();
+    _calibSafetyTimer = null;
     _punchSub?.cancel();
     _guardSub?.cancel();
     _micSub?.cancel();
@@ -470,8 +822,12 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
     _guardSub = null;
     _micSub = null;
     _motionStatusSub = null;
+    _isChargingSuper = false;
+    _lastMicChargeSentLevel = 0.0;
+    _micLiveStatus = null;
+    _roarMicTrigger.reset();
     _sensors.stopMotion();
-    if (!kIsWeb) {
+    if (!kIsWeb || _sensors.isMicListening) {
       unawaited(_sensors.stopMic());
     }
   }
@@ -528,6 +884,7 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
     _pingTimer?.cancel();
     _reconnectTimer?.cancel();
     _disableMotion();
+    unawaited(_audio.stopResultTheme());
     _inboundSub?.cancel();
     _outbound?.close();
     _codeCtrl.removeListener(_onCodeChanged);
@@ -794,11 +1151,34 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
               ),
             ),
           ),
-          if (!kIsWeb &&
-              !_micSkippedByUser &&
-              _micPermission != MicPermissionState.granted &&
-              _micPermission != MicPermissionState.unavailable) ...<Widget>[
+          if (_micPermission == MicPermissionState.granted &&
+              _micLiveStatus != null) ...<Widget>[
+            const SizedBox(height: 8),
+            Text(
+              _micLiveStatus!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: Colors.cyanAccent,
+              ),
+            ),
+          ],
+          if (!_micSkippedByUser &&
+              _micPermission != MicPermissionState.granted) ...<Widget>[
             const SizedBox(height: 10),
+            if (_micErrorText != null &&
+                _micPermission == MicPermissionState.unavailable) ...<Widget>[
+              Text(
+                _micErrorText!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Colors.orangeAccent,
+                ),
+              ),
+              const SizedBox(height: 6),
+            ],
             if (_micPermission == MicPermissionState.denied ||
                 _micPermission == MicPermissionState.permanentlyDenied)
               MicPermissionDeniedBanner(
@@ -812,7 +1192,7 @@ class _ControllerScreenState extends ConsumerState<ControllerScreen> {
               OutlinedButton.icon(
                 onPressed: _micRequestInFlight
                     ? null
-                    : () => unawaited(_requestAndroidMicWithRationale()),
+                    : () => unawaited(_requestMicWithRationale()),
                 icon: const Icon(Icons.mic_rounded, size: 18),
                 label: const Text('Enable Mic for ROAR BLAST'),
               ),

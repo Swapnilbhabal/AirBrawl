@@ -355,5 +355,25 @@ void main() {
         }
       },
     );
+
+    test(
+      'leftMicRoar and rightMicRoar charge superMeter symmetrically for P1 and P2',
+      () {
+        final left = BufferedInputSource();
+        final right = BufferedInputSource();
+        final engine = FightEngine(leftInput: left, rightInput: right);
+        engine.runTicks(CombatConfig.introTicks);
+
+        for (int i = 0; i < 30; i++) {
+          engine.step(leftMicRoar: 0.8, rightMicRoar: 0.8);
+        }
+
+        expect(engine.state.left.superMeter, greaterThan(0.0));
+        expect(
+          engine.state.right.superMeter,
+          closeTo(engine.state.left.superMeter, 0.001),
+        );
+      },
+    );
   });
 }

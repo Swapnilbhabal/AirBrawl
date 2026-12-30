@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'dart:ui' show AppLifecycleState;
 
 import 'package:airbrawl/features/audio/sfx_synth.dart';
+import 'package:airbrawl/features/engine/core/engine_models.dart'
+    show FighterSide;
 import 'package:airbrawl/features/sensors/sensor_models.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
@@ -750,6 +752,23 @@ class AudioService {
     await stopCrowdAmbience();
     await stopMusic();
     _ducked = false;
+  }
+
+  /// Resolves the post-match theme from the authoritative [winnerSide].
+  ///
+  /// - Neutral **Arena Host** (`viewerSide == null`): either fighter winning
+  ///   plays [SfxId.victoryTheme] (never assumes Player 2 is an NPC loss).
+  /// - **Practice Match** (`viewerSide == FighterSide.left`) or **Arena
+  ///   Controller** (`viewerSide == player's side`): winner receives
+  ///   [SfxId.victoryTheme] and loser receives [SfxId.defeatTheme].
+  static SfxId resultThemeForMatch({
+    required FighterSide winnerSide,
+    FighterSide? viewerSide,
+  }) {
+    if (viewerSide == null) {
+      return SfxId.victoryTheme;
+    }
+    return winnerSide == viewerSide ? SfxId.victoryTheme : SfxId.defeatTheme;
   }
 
   /// Plays the non-looping victory or defeat theme on the Result screen.

@@ -58,7 +58,11 @@ class _SoloResultScreenState extends ConsumerState<SoloResultScreen>
 
     if (!_themeStarted) {
       _themeStarted = true;
-      unawaited(_audio.playResultTheme(won: widget.summary.leftWon));
+      final resultTheme = AudioService.resultThemeForMatch(
+        winnerSide: widget.summary.winnerSide,
+        viewerSide: FighterSide.left,
+      );
+      unawaited(_audio.playResultTheme(won: resultTheme == SfxId.victoryTheme));
       unawaited(_savePracticeMatch());
     }
     _countAnim.forward();
